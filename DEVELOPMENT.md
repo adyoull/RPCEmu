@@ -242,3 +242,43 @@ then queries the saved IDs from a callback after the cleanup handler.
 The changes were tested in the isolated Pi4-Studio lab with AreaTest,
 Probe ramcheck, loops and neonscan, HostCheck, NetCheck and the Wimp
 machine and pointer checks. Use real hardware for speed comparisons.
+
+## Native trial block translator
+
+src/translate.h replaces loop entry with whole basic blocks. A block starts
+wherever control arrives, or after an instruction the interpreter handled,
+and is translated once it has been visited a few times. It covers up to 32 instructions of
+one guest page: data processing, multiplies, word, byte and halfword
+transfers, LDM and STM, B, BL, computed jumps and returns, and MRS and MSR
+in 32-bit modes when the mode stays the same. SWI, exception returns,
+coprocessor instructions, S-bit transfers and unusual forms stop the block
+before that instruction, and the interpreter runs it.
+
+The timing model is unchanged. A block runs only if all of it fits the rest
+of the 200-slot interval, so devices see the same slots as before and a
+Native trial run must match the interpreter exactly.
+
+- Guest register changes are written to arm.reg at once. An access that is
+  unaligned, crosses a page in LDM or STM, or has no direct mapping leaves
+  the block with exact state, before the instruction.
+- A RAM page that holds translated code has no direct write mapping at any
+  virtual address. vwadd() asks tr_may_map() first. Every other write goes
+  through mem_phys_write32 or mem_phys_write8, which call tr_written(). Data
+  beside code stays writable. Changing a translated word drops the page.
+- Blocks link directly only within one page. Jumps between pages use a small
+  table that is emptied by any TLB flush or purge.
+- Linking changes a data word that the block jumps through, never code. Each
+  block needs one OS_SynchroniseCodeAreas call.
+- The copy, fill and timer loops keep their own handling. Older loop blocks
+  run only in the self-tests, which clear tr_enabled, so BenchData no longer
+  counts loads, stores and linked loops separately. native still counts all.
+- The tables and a 2 MB code cache add about 3.4 MB to the 88 MB slot.
+
+The emitted code is plain ARM with no VFP or NEON. The source is C99 for
+GCCSDK GCC 4.7.4.
+
+**Probe ROM 1 - 2 32 loops** also compares random programs with the
+interpreter: every translated class, 26-bit and 32-bit modes, page crossings
+and programs that change their own code. **Probe ROM 300 - 2 32 native** boots
+a ROM through the translator. Its checkpoints must equal those of
+**Probe ROM 300 - 2 32**.

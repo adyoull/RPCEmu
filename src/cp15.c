@@ -290,6 +290,7 @@ cp15_tlb_flush_all(void)
 	cp15_tlb_flush();
 	cp15_vaddr_reset();
 	memset(tlb_big, 0, sizeof(tlb_big));
+	tr_map_changed();
 	flushes++;
 }
 
@@ -303,6 +304,7 @@ cp15_tlb_purge(uint32_t addr)
 		return;
 	}
 	clearmemcache();
+	tr_map_changed();
 	tlbcache[page] = 0xffffffff;
 	tlbperm[page] = 0;
 	vraddrl_mode[0][page] = vraddrl_mode[1][page] = 0xffffffff;

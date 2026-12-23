@@ -16,6 +16,7 @@ typedef struct {
     int delta,stable;
 } Loop;
 static Loop loops[LOOP_COUNT];
+extern int tr_enabled;
 unsigned spin_slots,native26_slots,linked_slots,linked_calls;
 unsigned native_loads,native_stores,native_copy_bytes,native_copy_slots;
 int native_enabled;
@@ -343,6 +344,7 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
 void cpu_trial_init(void) {
     const uint32_t code[]={0xe2800001,0xe0211000,0xe2822003,0xe0833001,0xeafffffa};
     memcpy(rom,code,sizeof code);
+    tr_reset();
     updatemode(0x13);
     memset(arm.reg,0,sizeof arm.reg);
     arm.reg[15]=8;arm.reg[16]=0xd3;
@@ -358,6 +360,9 @@ void cpu_trial_step(void) {
 /* Disposable probe only. Check every supported ALU operation across
  * all predicates and flag combinations, aligned and exceptional loads. */
 int loop_test(void){
+    /* These cases patch the ROM image directly and count the older
+     * paths. translate_test.h covers the translator. */
+    tr_enabled=0;
     uint32_t data[2]={0x12345678,0x87654321};
     uint32_t src[4]={0,0xe4914004,0xe3140102,0x02855004};
     unsigned ops[]={0,2,4,5,8,9,17,19,21,23,24,26,28,30};
@@ -510,6 +515,7 @@ int loop_test(void){
     puts("PASS stable spin detection, changed predicate and wake");
     puts("PASS split loop, conditional exit and CPU trial");
     puts("PASS dispatch boundaries and code changes");
+    check=translate_test();if(check)return check;
 #ifdef __riscos__
     emitted[0].fn=NULL;
     printf("PASS native A32 vs decoded %u cases\n",trials);

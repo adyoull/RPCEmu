@@ -311,6 +311,7 @@ mem_reset(uint32_t ramsize, uint32_t vram_size)
     ramb1 = (uint8_t *)ram1;
     vramb = (uint8_t *)vram;
     memset(ram00, 0, ramsize);
+    tr_reset();
     if (upper) memset(ram1, 0, upper);
 
 	vraddrlpos[0] = vraddrlpos[1] = 0;
@@ -479,6 +480,12 @@ vwadd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 	   other, so anything compiled from it is stale even if no fast-path entry
 	   is installed. */
 	cacheclearpage(a >> 12);
+
+	/* A page holding translated code keeps taking the slow path, so each
+	   write to it is seen. */
+	if (!tr_may_map((uintptr_t) v + (a & ~0xfffu))) {
+		return;
+	}
 
 	for (privileged = 0; privileged < 2; privileged++) {
 		uintptr_t *map = mem_write_map(privileged);
@@ -1355,6 +1362,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x12000000:
 	case 0x13000000:
 		ram00[(addr & mem_rammask) >> 2] = val;
+		if (tr_pages) {
+			tr_written(&ram00[(addr & mem_rammask) >> 2]);
+		}
 		/* In 0MB VRAM modes allow up to 4MB of writes to DRAM video data to update the dirty buffer */
 		if ((mem_vrammask == 0) && ((addr & 0xffc00000) == (iomd.vidstart & 0xffc00000))) {
 			dirtybuffer[(addr & mem_rammask) >> 12] = 1;
@@ -1366,6 +1376,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x16000000:
 	case 0x17000000:
 		ram01[(addr & mem_rammask) >> 2] = val;
+		if (tr_pages) {
+			tr_written(&ram01[(addr & mem_rammask) >> 2]);
+		}
 		return;
 
 	case 0x18000000: /* SIMM 1 bank 0 */
@@ -1378,6 +1391,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x1f000000:
 		if (ram1 != NULL) {
 			ram1[(addr & 0x7ffffff) >> 2] = val;
+			if (tr_pages) {
+				tr_written(&ram1[(addr & 0x7ffffff) >> 2]);
+			}
 		}
 		return;
 
@@ -1521,6 +1537,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 		addr ^= 3;
 #endif
 		ramb00[addr & mem_rammask] = val;
+		if (tr_pages) {
+			tr_written(&ramb00[addr & mem_rammask]);
+		}
 		/* In 0MB VRAM modes allow up to 4MB of writes to DRAM video data to update the dirty buffer */
 		if ((mem_vrammask == 0) && ((addr & 0xffc00000) == (iomd.vidstart & 0xffc00000))) {
 			dirtybuffer[(addr & mem_rammask) >> 12] = 1;
@@ -1535,6 +1554,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 		addr ^= 3;
 #endif
 		ramb01[addr & mem_rammask] = val;
+		if (tr_pages) {
+			tr_written(&ramb01[addr & mem_rammask]);
+		}
 		return;
 
 	case 0x18000000: /* SIMM 1 bank 0 */
@@ -1550,6 +1572,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 			addr ^= 3;
 #endif
 			ramb1[addr & 0x7ffffff] = val;
+			if (tr_pages) {
+				tr_written(&ramb1[addr & 0x7ffffff]);
+			}
 		}
 		return;
 

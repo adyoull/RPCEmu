@@ -90,6 +90,13 @@ extern uint32_t vwaddrls[2][VADDR_RING_SIZE],vwaddrphys[2][VADDR_RING_SIZE];
 
 #define ROMSIZE (8*1024*1024)
 
+/* Translated guest code (translate.h). tr_pages is zero when there is none. */
+extern unsigned tr_pages;
+extern void tr_reset(void);
+extern void tr_map_changed(void);
+extern void tr_written(const void *host);
+extern int tr_may_map(uintptr_t host);
+
 extern uint32_t *ram00, *ram01, *ram1, *rom, *vram;
 
 /* Addresses supplied by guest drivers must refer to installed RAM.

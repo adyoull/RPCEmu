@@ -257,6 +257,9 @@ int main(int argc,char **argv) {
     if(argc>6 && !strcmp(argv[6],"banks"))test_vram(config.vram_size);
     if(argc>6 && !strcmp(argv[6],"neonscan")){if(!vidc_set_neon(1))fatal("NEON unavailable");test_scanout(config.vram_size);return 0;}
     if(argc>6 && !strcmp(argv[6],"scanout")){test_scanout(config.vram_size);return 0;}
+    /* The whole ROM through Native trial. Compare the checkpoints with a run
+     * that has no test name: they must be the same. */
+    if(argc>6 && !strcmp(argv[6],"native")){extern int native_enabled;native_enabled=1;}
     if(argc>6 && !strcmp(argv[6],"ide"))test_ide();
     if(argc>6 && !strcmp(argv[6],"geometry"))test_geometry();
     clock_t begin=clock();
@@ -309,6 +312,9 @@ int main(int argc,char **argv) {
 #ifdef RPCEMU_NO_DEBUGGER
     extern unsigned loop_hits,loop_slots;
     printf("Decoded loop calls=%u slots=%u\n",loop_hits,loop_slots);
+    extern unsigned native_slots,tr_blocks,tr_flushes,tr_dropped,tr_entries;
+    printf("Native slots=%u blocks=%u entries=%u flushes=%u changed pages=%u\n",
+        native_slots,tr_blocks,tr_entries,tr_flushes,tr_dropped);
 #endif
     printf("CPU clock ticks %lu at %lu/s, frame allocations %u\n",
            (unsigned long)(clock()-begin),(unsigned long)CLOCKS_PER_SEC,allocations);

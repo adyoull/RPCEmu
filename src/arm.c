@@ -21,6 +21,7 @@
 /* FPA10 floating-point coprocessor emulation (see fpa.c). */
 #define FPA
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -604,7 +605,12 @@ arm_accumulate_signed(uint64_t product, uint32_t low, uint32_t high)
 	return ((uint64_t) ((uint32_t) (product >> 32) + high + carry) << 32) | sum;
 }
 
+static int translate_test(void);
 #include "loops.h"
+#ifdef RPCEMU_NO_DEBUGGER
+#include "translate.h"
+#include "translate_test.h"
+#endif
 static uint32_t linear_lo,linear_hi;
 
 /**
@@ -616,12 +622,33 @@ int
 arm_exec(void)
 {
 	int linecyc;
+#if defined(RPCEMU_NO_DEBUGGER) && defined(__riscos__)
+	const int translate = native_enabled && tr_enabled;
+	uint32_t untried = ~0u; /* do not offer this PC to the translator */
+#endif
 
 	for (linecyc = 0; linecyc < 200; linecyc++) {
 		uint32_t opcode;
 		uint32_t lhs, rhs, dest;
 		uint32_t addr, data, offset, writeback;
 
+#if defined(RPCEMU_NO_DEBUGGER) && defined(__riscos__)
+		/* Blocks start where control arrives, or after an instruction
+		 * the translator left to the interpreter. */
+		if (__builtin_expect(translate, 0)) {
+			if (PC != untried && !arm.event &&
+			    (arm.r15_mask == 0xfffffffcu ||
+			     (arm.r15_mask == 0x03fffffcu && PC < 0x03fff000u))) {
+				linecyc += (int) tr_run((unsigned) (200 - linecyc));
+				if (linecyc >= 200) {
+					break;
+				}
+				untried = tr_reason == 1 ? ~0u : PC + 4;
+			} else {
+				untried = PC + 4;
+			}
+		}
+#endif
 		if ((PC >> 12) != pccache) {
 			pccache = PC >> 12;
 			pccache2 = getpccache(PC);
@@ -636,7 +663,7 @@ arm_exec(void)
 #ifdef RPCEMU_NO_DEBUGGER
         /* Resume long hot spans at a new 200-slot boundary, even across
          * guest pages. The range is a hint, never an executable pointer. */
-        if(!linecyc && native_enabled && !debugger_hook_active && !arm.event &&
+        if(!linecyc && native_enabled && !tr_enabled && !debugger_hook_active && !arm.event &&
            PC>=linear_lo && PC<linear_hi &&
            (arm.r15_mask==0xfffffffcu || (arm.r15_mask==0x03fffffcu && pccache<0x3fff))){
             unsigned used=loop_run(pccache2+(PC>>2),PC,200);
@@ -1914,7 +1941,9 @@ arm_exec(void)
 						else if(native_enabled && opcode==0x1afffffbu &&
 						   (*src>>26)==0x3a && (*src&0x00100000u))
 							linecyc+=transfer_run(src,next,budget);
-						else if((*src&0x0e300000u)==0x04000000u){
+						else if(native_enabled && tr_enabled){
+							/* translated from the top of the loop */
+						}else if((*src&0x0e300000u)==0x04000000u){
 							if(store_entry(*src,next,src))
 								linecyc+=loop_run(src,next,budget);
 						}else if(cpsr==16 || !(*src & 0x0c000000u) || direct_memory(*src))
