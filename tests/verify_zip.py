@@ -44,7 +44,7 @@ for name,checksum in sums.items():
             kind=load>>8&0xfff
             spec={'!Run':0xfeb,'!Boot':0xfeb,'Bench':0xfeb,'RunNEON':0xfeb,'BenchBoth':0xfeb,'BenchCPU':0xfeb,'CPUJIT':0xfeb,'BenchJIT':0xfeb,'BenchBands':0xfeb,'Check':0xfeb,
                   'Order':0xfff,'Welcome':0xfff,'HostTest':0xfeb,'!Sprites':0xff9,'RunImage':0xff8,'Probe':0xff8,'CoreManager':0xffa,'MWCProbe':0xff8,
-                  'ShareFS':0xfff,'NetLicence':0xfff,'!Help':0xfff,'Copying':0xfff,'ReadMe':0xfff,'UnixLib':0xfff}
+                  'ShareFS':0xfff,'NetLicence':0xfff,'!Help':0xfff,'Copying':0xfff,'ReadMe':0xfff,'UnixLib':0xfff,'GCCGPL3':0xfff,'GCCExcept':0xfff}
             assert spec[parts[-1]]==kind,parts
             if kind==0xff8:
                 data=z.read(entry)
@@ -52,7 +52,11 @@ for name,checksum in sums.items():
         if name=='NativeRPC.zip':
             assert all(p.startswith('!RPCEmu/') for p in names)
             assert z.read('!RPCEmu/ShareFS')==(src/'ShareFS.txt').read_bytes()
-            assert z.read('!RPCEmu/NetLicence')==(src/'NetLicence.txt').read_bytes()
+            licences = {'ReadMe':'Licences.txt', 'GCCGPL3':'GCC-GPL3.txt',
+                        'GCCExcept':'GCC-exception.txt', 'UnixLib':'UnixLib.txt',
+                        'Copying':'COPYING', 'NetLicence':'NetLicence.txt'}
+            for leaf, path in licences.items():
+                assert z.read('!RPCEmu/Licences/'+leaf)==(src/path).read_bytes(),leaf
             assert '!RPCEmu/HostFS/Welcome' in names and not any(p.startswith('!RPCEmu/Share/') for p in names)
             assert not any(p.endswith(('/CMOS','/MachLock','/LastVM','/AllowWrite')) for p in names)
             app=z.read('!RPCEmu/RunImage')
