@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * RPCEmu host platform. HostFS runs on the Wimp thread. */
 #include "platform.h"
+#include "hostfs.h"
+#include "iomd.h"
 #include "arm.h"
 #include "mem.h"
 #include "vidc20.h"
@@ -14,6 +16,18 @@
 #include <stddef.h>
 
 #include "handoff.h"
+#include "lanes.h"
+#include "clock_follow.h"
+LanePool rpc_pool;
+static GuestClock wall;
+static unsigned partial;
+#ifdef __riscos__
+#include <kernel.h>
+#include <swis.h>
+static unsigned wall_time(void){return (unsigned)_swi(OS_ReadMonotonicTime,_RETURN(0));}
+#else
+static unsigned wall_time(void){return 0;}
+#endif
 #if defined(__riscos__) && defined(RPCEMU_NEON_SWITCH)
 void (*rpc_dispatch)(HostAction,void *);
 typedef struct { int x,y;uint32_t *pixels; } Resize;
@@ -37,7 +51,7 @@ Frame *frame;
 int width,height,out_w,out_h,dirty_low,dirty_high;
 unsigned updates,frames,allocations;
 uint64_t guest_ns,executed;
-static uint64_t next_irq,next_frame;
+static uint64_t next_irq,next_frame,io_ns;
 const char *image_path;
 static const char *rom_path;
 static int synthetic;
@@ -111,28 +125,52 @@ void start_trial_machine(void){
     start_machine("",NULL,32,Model_RPCSA110,30,2);
     synthetic=0;
 }
-/* Model 20 million interpreter slots per virtual second. Slow systems slow
- * virtual time too. Never inject a storm of timer IRQs after a pause. */
+/* Capped modes retain the 20 Mslot/s scheduler. A pause discards
+ * elapsed host time without moving the guest clock backwards. */
+void guest_clock_resume(unsigned time,int realtime){
+    /* Keep the fractional timer position across live speed changes.
+     * Count the old partial interval at its original rate, once. */
+    if(wall.enabled!=(unsigned)realtime){
+        guest_ns+=partial*(wall.enabled?1u:50u);
+        partial=0;
+    }
+    clock_anchor(&wall,time-hostfs_elapsed_cs,guest_ns,realtime);
+}
 /* IOMD latch reads must see time pass inside a 10,000-slot device
  * interval. RISC OS 4.02 polls the low byte for short I2C delays.
  * inscount includes completed 200-slot blocks of the current quantum.
  * Take the difference modulo 2^32 so a counter wrap is harmless. */
 uint64_t rpcemu_nsec_timer_ticks(void) {
     uint32_t in_quantum=inscount-(uint32_t)executed;
-    return (executed+in_quantum)*50u;
+    return guest_ns+(partial+in_quantum)*(wall.enabled?1u:50u)+io_ns;
+}
+/* FileSwitch blocks guest execution. Exclude this time from the
+ * wall follower and repay it exactly once to IOMD. Drain at instruction
+ * boundaries so several large transfers cannot starve the next tick. */
+unsigned guest_centiseconds(void){return (unsigned)((guest_ns+io_ns)/10000000u);}
+static void service_file_clock(void){
+    if(hostfs_pending_cs && !(iomd.irqa.status & IOMD_IRQA_TIMER_0)){
+        hostfs_pending_cs--;
+        io_ns+=10000000u;
+        iomd_update_timers(rpcemu_nsec_timer_ticks());
+    }
+}
+void file_clock_boundary(void){
+    if(wall.enabled)service_file_clock();
 }
 void run_quantum(void) {
-    static unsigned partial;
     uint32_t before=inscount;
     execrpcemu();
     unsigned n=inscount-before;
     executed+=n;
     partial+=n;
+    if(!wall.enabled)service_file_clock();
     /* Periodic IRQ and video deadlines remain independent of Wimp polls. */
     if(partial<10000)return;
-    guest_ns+=partial*50u;
+    if(wall.enabled)guest_ns=clock_advance(&wall,wall_time()-hostfs_elapsed_cs,guest_ns,partial);
+    else guest_ns+=partial*50u;
     partial=0;
-    if(guest_ns>=next_irq) {gentimerirq(guest_ns); next_irq+=2000000;}
+    if(guest_ns>=next_irq) {gentimerirq(guest_ns+io_ns); next_irq+=2000000;}
     if(config.network_type==NetworkType_NAT && !(executed%100000u))net_poll();
     if(guest_ns>=next_frame) {
         frames++;

@@ -109,7 +109,7 @@ AccessNet can override the Pi address and mask for one machine.
 
 Upgrading an existing application
 
-Quit before copying !Run, RunImage, Probe, !Help, ShareFS and Licences together.
+Quit before copying !Run, !RunImage, !Help, ShareFS and Licences together.
 Rename the old Share folder to HostFS in place. If both folders exist,
 keep both and copy only the files you want into HostFS. Keep AllowWrite,
 ROM, Modules, Choices, Shared and any existing Machines folder. Keep
@@ -238,10 +238,8 @@ Quit and relaunch to rebuild the podule. Reset reuses the same image.
 The card is prepared before the guest ROM is read. RISC OS discovers
 and initialises modules during startup. The ROM and host stay unchanged.
 
-HostTest uses the ROM in !RPCEmu, runs Cat and Type in the guest and
-appends counts to BenchData. With the supplied HostFS and a 5.30 guest,
-look for registered=1, bytes=61 and fserrors=0 on the end line.
-Bench and BenchBands omit the support card for baseline comparisons.
+Unlimited and Native trial follow elapsed host time. Timed and
+Timed + idle keep the fixed instruction schedule.
 
 Tuning and Frame skip
 
@@ -256,7 +254,8 @@ Multicore
 
 Leave Use multicore unticked for the standard single-core emulator.
 With Andrew Youll's MWC 1.18 or later loaded, tick Use multicore
-before Start to run the guest on one worker. Save keeps the choice
+before Start to use a guest worker. Other available workers can help
+compile code and convert video frames. Save keeps the choice
 for this machine. NEON graphics and Speed are independent settings.
 
 The window title shows MWC core and its number, or Core 0 if a worker
@@ -269,37 +268,10 @@ Tick Use NEON for accelerated 32 bpp display copies on a Pi 4.
 Save remembers the tick per machine. Start works without saving.
 The tick also works while running. Cancel restores your last choice.
 You can use it with any Speed setting, including Native trial.
-RunNEON remains an optional shortcut. It uses the same application.
-
-CPU and graphics comparison
-
-Quit other copies and double-click BenchBoth in !RPCEmu. No ROM needed.
-Watch Standard, Native, NEON and Both run the same CPU and graphics
-workload. The window closes automatically. Open BothData for results.
-Use only runs ending with end status=PASS. Each elapsed_cs is in
-hundredths of a second. A throughput_percent of 120 means Both was
-20 percent faster than Standard on this synthetic workload.
-
-Pi 4 measurement
-Place a copy of your own raw Risc PC ROM in this folder named ROM. With
-the emulator closed, run Bench inside !RPCEmu for a repeatable 540 million
-slot trial. It ignores Choices and uses no disc. Bench and BenchBands
-use partial redraws. BenchJIT also enables the experimental translator.
-All append to BenchData and quit. Record the
-board, clock and screen mode, the time to the iconbar and the final end
-line. Logs without a matching end line are incomplete.
-
-BenchCPU and CPUJIT use a copy of ROM in memory for a synthetic CPU
-loop. They append to CPUData and do not change the ROM file. A full
-run ends at 540000K slots with result=108000000. CPUJIT should also
-report native greater than zero. Compare core_cs separately from
-wait_cs. These durations are in hundredths of a second.
 
 Sound is disabled. Single-core operation requires no extra module or
 special firmware.
 New machines start with disc boot off. Normal sessions save CMOS.
-Benchmarks use temporary settings. Type Desktop at the star prompt
-if needed.
 
 Based on Andrew Timmins' RPCEmu Extended v2.0.0 and the native 0.9.5
 port. See the Licences folder and the matching source archive.

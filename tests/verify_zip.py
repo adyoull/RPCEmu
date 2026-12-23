@@ -43,7 +43,7 @@ for name,checksum in sums.items():
             assert (tag,length,sign,load>>20,unused)==(0x4341,20,b'ARC0',0xfff,0)
             kind=load>>8&0xfff
             spec={'!Run':0xfeb,'!Boot':0xfeb,'Bench':0xfeb,'RunNEON':0xfeb,'BenchBoth':0xfeb,'BenchCPU':0xfeb,'CPUJIT':0xfeb,'BenchJIT':0xfeb,'BenchBands':0xfeb,'Check':0xfeb,
-                  'Order':0xfff,'Welcome':0xfff,'HostTest':0xfeb,'!Sprites':0xff9,'RunImage':0xff8,'Probe':0xff8,'CoreManager':0xffa,'MWCProbe':0xff8,
+                  'Order':0xfff,'Welcome':0xfff,'HostTest':0xfeb,'!Sprites':0xff9,'RunImage':0xff8,'!RunImage':0xff8,'Probe':0xff8,'CoreManager':0xffa,'MWCProbe':0xff8,
                   'ShareFS':0xfff,'NetLicence':0xfff,'!Help':0xfff,'Copying':0xfff,'ReadMe':0xfff,'UnixLib':0xfff,'GCCGPL3':0xfff,'GCCExcept':0xfff}
             assert spec[parts[-1]]==kind,parts
             if kind==0xff8:
@@ -59,17 +59,20 @@ for name,checksum in sums.items():
                 assert z.read('!RPCEmu/Licences/'+leaf)==(src/path).read_bytes(),leaf
             assert '!RPCEmu/HostFS/Welcome' in names and not any(p.startswith('!RPCEmu/Share/') for p in names)
             assert not any(p.endswith(('/CMOS','/MachLock','/LastVM','/AllowWrite')) for p in names)
-            app=z.read('!RPCEmu/RunImage')
-            assert app==(built/'pi4/RunImage,ff8').read_bytes()
+            app=z.read('!RPCEmu/!RunImage')
+            assert app==(built/'pi4/!RunImage,ff8').read_bytes()
             assert '!RPCEmu/NeonImage' not in names
-            assert b'NEON graphics' in app and b'.!Run -neon' in z.read('!RPCEmu/RunNEON')
+            assert b'NEON graphics' in app
+            assert z.read('!RPCEmu/!Run').splitlines()[-1] == b'Run <Obey$Dir>.!RunImage %*0'
+            assert '!RPCEmu/RunImage' not in names
             version=(src/'VERSION').read_bytes().strip()
             assert re.fullmatch(rb'[0-9]+(?:\.[0-9]+){3}',version)
             date=rb' \((?:[1-9]|[12][0-9]|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4}\)\0'
             assert re.search(re.escape(version)+date,app), 'Check the Info version and release date'
             assert b'RPCEmu '+version+b' ' in app
-            assert z.read('!RPCEmu/Probe')==(built/'pi4/Probe,ff8').read_bytes()
-            for leaf in ('!Boot','!Run','Bench','BenchBoth','RunNEON','BenchCPU','CPUJIT','BenchJIT','BenchBands','HostTest'):
+            assert not any(p.startswith('!RPCEmu/Bench') for p in names)
+            assert not {'!RPCEmu/'+x for x in ('Probe','CPUJIT','HostTest','RunNEON','BothData')} & set(names)
+            for leaf in ('!Boot','!Run'):
                 script=z.read('!RPCEmu/'+leaf).lower()
                 assert b'rmload' not in script and b'coremanager' not in script
         elif name=='CoreTest.zip':

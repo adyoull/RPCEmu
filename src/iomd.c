@@ -237,8 +237,8 @@ updateirqs(void)
 	}
 }
 
-static void
-updatetimers(uint64_t nsec_timer)
+void
+iomd_update_timers(uint64_t nsec_timer)
 {
 	const uint32_t new_timer_ticks = (uint32_t) (nsec_timer / 500); // Number of timer ticks since timer epoch
 	const int32_t ticks = (int32_t) (new_timer_ticks - old_timer_ticks);
@@ -275,7 +275,7 @@ updatetimers(uint64_t nsec_timer)
 void
 gentimerirq(uint64_t nsec_timer)
 {
-	updatetimers(nsec_timer);
+	iomd_update_timers(nsec_timer);
 
         if (soundinited && sndon)
         {
@@ -395,11 +395,11 @@ iomd_write(uint32_t addr, uint32_t val)
                 iomd.t0.in_latch = (iomd.t0.in_latch & 0xff) | ((val & 0xff) << 8);
                 break;
         case IOMD_0x048_T0GO: /* Timer 0 Go command */
-                updatetimers(rpcemu_nsec_timer_ticks());
+                iomd_update_timers(rpcemu_nsec_timer_ticks());
                 iomd.t0.counter = iomd.t0.in_latch - 1;
                 break;
         case IOMD_0x04C_T0LAT: /* Timer 0 Latch command */
-                updatetimers(rpcemu_nsec_timer_ticks());
+                iomd_update_timers(rpcemu_nsec_timer_ticks());
                 iomd.t0.out_latch = iomd.t0.counter;
                 break;
 
@@ -410,11 +410,11 @@ iomd_write(uint32_t addr, uint32_t val)
                 iomd.t1.in_latch = (iomd.t1.in_latch & 0xff) | ((val & 0xff) << 8);
                 break;
         case IOMD_0x058_T1GO: /* Timer 1 Go command */
-                updatetimers(rpcemu_nsec_timer_ticks());
+                iomd_update_timers(rpcemu_nsec_timer_ticks());
                 iomd.t1.counter = iomd.t1.in_latch - 1;
                 break;
         case IOMD_0x05C_T1LAT: /* Timer 1 Latch command */
-                updatetimers(rpcemu_nsec_timer_ticks());
+                iomd_update_timers(rpcemu_nsec_timer_ticks());
                 iomd.t1.out_latch = iomd.t1.counter;
                 break;
 

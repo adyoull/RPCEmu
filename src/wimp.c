@@ -119,6 +119,15 @@ static void benchmark_log(const char *phase) {
         phase,s,(unsigned)_swi(OS_ReadMonotonicTime,_RETURN(0))-start,polls,maxgap,plots,plot_errors);
     fprintf(f," p95_cs=%u p99_cs=%u over20ms=%u work_cs=%u draw_cs=%u outside_cs=%u redraws=%u",
             percentile(95),percentile(99),slow,maxwork,maxdraw,maxoutside,draw_calls);
+#ifdef RPCEMU_NEON_SWITCH
+    extern unsigned background_installs,straight_slots,straight_links,mul_blocks,split_frames;
+    extern unsigned guest_centiseconds(void);
+    fprintf(f," split=%u",split_frames);
+    fprintf(f," guest_cs=%u guestmask=%u jitmask=%u vidmask=%u jitjobs=%u vidjobs=%u installs=%u straight=%u chains=%u mulblocks=%u",
+            guest_centiseconds(),guest_mask,observe(&rpc_pool.lane[0].cores),
+            observe(&rpc_pool.lane[1].cores),observe(&rpc_pool.lane[0].tasks),
+            observe(&rpc_pool.lane[1].tasks),background_installs,straight_slots,straight_links,mul_blocks);
+#endif
     fprintf(f," build=%s clocks=%u scans=%u keyprobes=%u",VERSION,clock_reads,key_scans,key_probes);
     extern unsigned loop_hits,loop_slots,image_read_calls;
     fprintf(f," native=%u compiled=%u native26=%u",native_slots,native_compiles,native26_slots);
@@ -551,7 +560,7 @@ static void make_info(void){
     static char title[]="About this program";
     static const char *names[]={"Name","Purpose","Authors","Port by","Version"};
     static const char *values[]={"RPCEmu Extended","Risc PC emulator for RISC OS",
-        "S. Walker, P. Howkins,","RISCOSbits",VERSION " (22 Dec 2026)"};
+        "S. Walker, P. Howkins,","RISCOSbits",VERSION " (23 Dec 2026)"};
     enum { value_left=164, value_right=value_left+472 };
     info=new_window(title,sizeof title,value_right+12,352,4);
     for(int i=0;i<5;i++){
@@ -624,8 +633,9 @@ static void cancel_choices(void){
         if(!live && strcmp(previous.machine,profile.name) && !profile_select(previous.machine)){
             report_error("Could not restore the previous machine.");return;
         }
-        if(turbo!=previous.value[option_index(6)] && live)resume_clock();
+        int old_speed=turbo;
         for(int j=1;j<NOPTIONS;j++)*options[j].value=previous.value[j];
+        if(turbo!=old_speed && live)resume_clock();
         image_readonly=previous.readonly;
         neon_choice=previous.neon;multicore=previous.multi;
         if(live && !apply_neon(neon_choice))neon_choice=vidc_using_neon();
@@ -728,8 +738,9 @@ static void select_value(int j,int item){
     if(!choice_enabled(o->field))return;
     if(!o->value){pick_machine(item);return;}
     if(item>=o->count)return;
-    if(o->field==6 && *o->value!=o->values[item] && live)resume_clock();
+    int changed=o->field==6 && *o->value!=o->values[item];
     *o->value=o->values[item];
+    if(changed && live)resume_clock();
     update_labels();
 }
 static const int menu_actions[MENU_COUNT]={9,10,1,0,2,3,4,5,6,7,8};
@@ -832,9 +843,16 @@ static int valid(const char *path,int isrom) {
     long n=fseek(f,0,SEEK_END)?-1:ftell(f); fclose(f);
     return isrom?(n>=2097152 && n<=8388608 && !(n%2097152)):(n>=4096 && !(n%512));
 }
-static void resume_clock(void){start=now();since=executed;prevpoll=start;}
+static unsigned io_start;
+static void resume_clock(void){
+    start=now();since=executed;prevpoll=start;io_start=hostfs_elapsed_cs;
+    guest_clock_resume(start,(!benchmarking || desktop_test) && (turbo==1 || turbo==3));
+}
 static uint64_t due_at(unsigned time) {
-    return since+((uint64_t)(unsigned)(time-start)+1)*200000u;
+    /* Timed mode must not run extra CPU slots to catch up with the
+     * same host file time that the IOMD timer has already received. */
+    unsigned elapsed=time-start,io=hostfs_elapsed_cs-io_start;
+    return since+((uint64_t)(elapsed>io?elapsed-io:0)+1)*200000u;
 }
 /* Resolve variables such as <NRPX$Dir> before allowing writes so the
  * same ROM cannot be attached as its own hard disc under another spelling. */

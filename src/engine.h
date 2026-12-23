@@ -10,6 +10,7 @@ static void record(const char *fmt,...){
     trace_line(text);
 }
 #include "mwc_job.h"
+#include "helpers.h"
 static unsigned worker_core,worker_slices;
 static int worker_fault;
 static unsigned waiting_since;
@@ -48,7 +49,9 @@ static void engine_close(void){
         unsigned mark=now();
         while(poll_job(0)==0 && now()-mark<50){}
     }
+    helpers_stop();
     stop_workers();
+    memset(&rpc_pool,0,sizeof rpc_pool);
     rpc_dispatch=NULL;
     if(job.pollword){
         _swix(OS_Module,_IN(0)|_IN(2),7,job.pollword);
@@ -65,6 +68,7 @@ static int engine_start(void){
     if(atexit(engine_close) || select_job(1,0)!=JOB_WORKER){
         engine_close();return 0;
     }
+    helpers_start();
     return 1;
 }
 static int engine_poll(int *block,int *event,unsigned entered,uint64_t limit){
@@ -78,10 +82,12 @@ static int engine_poll(int *block,int *event,unsigned entered,uint64_t limit){
     if(!park_guest() || err)return 0;
     worker_slices++;
     if(worker_slices==1 || !(worker_slices%100)){
+        if(helper_failed())return 0;
         _kernel_swi_regs r={{active_thread,(int)times,sizeof times}};
         if(_kernel_swi(chunk+READ_THREAD,&r,&r) || r.r[0]!=80+8*worker_count ||
            times[0]!=(unsigned)active_thread || (times[3]>=3 && times[3]<=5))return 0;
         if(times[4]>=1 && times[4]<=(unsigned)worker_count)worker_core=times[4];
+        if(worker_core)guest_mask|=1u<<worker_core;
     }
     if(*event==13)*event=0;
     return 1;

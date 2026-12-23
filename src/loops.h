@@ -2,7 +2,7 @@
  * Decoded A32 loop prefixes. Included by arm.c so both paths use the
  * same register file, conditions, flags and direct memory mappings. */
 #ifdef RPCEMU_NO_DEBUGGER
-enum { LOOP_LEN=12, LOOP_COUNT=256 };
+enum { LOOP_LEN=64, LOOP_COUNT=1024 };
 typedef struct {
     uint32_t word,imm;
     uint8_t op,cond,rn,rd;
@@ -82,7 +82,12 @@ static unsigned decode_loop(Loop *b,const uint32_t *src,unsigned limit)
         unsigned rn=(w>>16)&15,rd=(w>>12)&15,op=(w>>20)&31;
         if((w>>28)==15 || rd==15 || rn==15)break;
         uint32_t imm;
-        if(direct_memory(w)){
+        if(native_enabled && (w&0x0ff0f0f0u)==0x00000090u){
+            /* Plain MUL only. Legacy Rd==Rm returns zero in the interpreter. */
+            rd=rn;rn=w&15;
+            if(rn==15 || rd==rn || ((w>>8)&15)==15)break;
+            op=36;imm=0;
+        }else if(direct_memory(w)){
             if(rn==rd)break;
             /* A post-indexed load must still see the original Rm when
              * applying writeback after the memory operation. */
@@ -137,6 +142,7 @@ static inline unsigned run_decoded(const Loop *b){
         const LoopOp *u=b->ops+i;
         if(u->cond!=14 && !flaglookup[u->cond][*pcpsr>>28])continue;
         uint32_t a=arm.reg[u->rn], v=u->imm;
+        if(u->op==36){arm.reg[u->rd]=a*arm.reg[(u->word>>8)&15];continue;}
         if(u->op>=32){
             int byte=(u->word>>22)&1;
             if(u->word&(1u<<25))v=shift4(u->word);
@@ -198,10 +204,14 @@ static inline unsigned run_decoded(const Loop *b){
     }
     return i;
 }
+#ifdef __riscos__
+#include "compile_queue.h"
+#endif
 static Loop *loop_lookup(const uint32_t *src,uint32_t pc){
     Loop *b=loops+(((pc>>2)^(pc>>12))&(LOOP_COUNT-1));
     unsigned limit=1024-((pc>>2)&1023);
     if(limit>LOOP_LEN)limit=LOOP_LEN;
+    if(!native_enabled && limit>12)limit=12;
     /* A mapping can change or code can be rewritten between visits.
      * Never consume a cached word from outside the current 4 KiB page. */
     uintptr_t code_page=(uintptr_t)src-(pc&4095);
@@ -211,6 +221,7 @@ static Loop *loop_lookup(const uint32_t *src,uint32_t pc){
         b->code_page=code_page;
 #ifdef __riscos__
         emitted[b-loops].fn=NULL;
+        emitted[b-loops].version++;
 #endif
     }
     return b;
@@ -221,13 +232,10 @@ static unsigned loop_body(Loop *b,unsigned remaining){
 #ifdef __riscos__
     if(native_enabled){
         NativeLoop *entry=emitted+(b-loops);
-        if(b->seen<32 && ++b->seen==32){
-            entry->fn=compile_resident(b,entry);
-            entry->linked=entry->fn!=NULL;
-            if(!entry->fn)entry->fn=compile_loop(b,entry);
-            if(entry->fn)native_compiles++;
-        }
+        if(staging.pending)collect_block();
+        if(b->seen<32 && ++b->seen==32)queue_block(b,entry);
         if(entry->fn){
+            if(entry->linked==2)return straight_run(b,entry);
             if(entry->linked){
                 unsigned span=b->count+1,limit=remaining/span;
                 unsigned ret=entry->fn(arm.reg,NULL,NULL,limit);
@@ -272,7 +280,18 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
         }
         loop_hits++;loop_slots+=n;
         used+=n;
-        if(n<b->count || !b->branch){here+=4*n;break;}
+        if(n<b->count || !b->branch){
+            here+=4*n;
+            if(n!=LOOP_LEN || used==remaining || (here>>12)!=(pc>>12))break;
+            /* Link a fall-through within this instruction budget. Always
+             * revalidate the next span, including after guest stores. */
+            b=loop_lookup(pccache2+(here>>2),here);
+#ifdef __riscos__
+            if(b->count && b->count+!!b->branch<=remaining-used)straight_links++;
+#endif
+            if(b->count<3 || b->branch)break;
+            continue;
+        }
         ++used;++loop_branches;
         if(!(result&128)){here+=4*(n+1);break;}
         here+=(uint32_t)b->delta*4;
@@ -299,6 +318,9 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
             }
         }
     }
+    /* A first-instruction memory miss must leave PC untouched. A fresh
+     * dispatch enters with PC+8, unlike a taken branch with PC+4. */
+    if(!used)return 0;
     /* Preserve flags set by the block and the caller's I/F/mode bits.
      * arm_exec performs the final ordinary +4 after this return. */
     arm.reg[15]=((here+4)&arm.r15_mask)|(arm.reg[15]&~arm.r15_mask);
@@ -312,6 +334,7 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
 #include "store_test.h"
 #include "multiple_test.h"
 #include "resident_test.h"
+#include "strip_test.h"
 #include "hot_test.h"
 #include "shift_test.h"
 
@@ -469,6 +492,7 @@ int loop_test(void){
     check=resident_test();if(check)return check;
     check=hot_test();if(check)return check;
     check=shifted_test();if(check)return check;
+    check=strip_test();if(check)return check;
     cpu_trial_init();cpu_trial_step();
     if(PC || cpu_trial_result()!=400)return 18;
     puts("PASS 26-bit ARM loops vs interpreter, 128 states and 32-bit re-entry");

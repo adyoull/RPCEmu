@@ -47,8 +47,9 @@ def pack(filename,name,members):
     print(archive)
 
 def app(name,var,slot):
+    image = "!RunImage" if name == "!RPCEmu" else "RunImage"
     return [('!Boot',0xfeb,f'Set {var}$Dir <Obey$Dir>\nIconSprites <Obey$Dir>.!Sprites\n'),
-            ('!Run',0xfeb,f'Obey <Obey$Dir>.!Boot\nWimpSlot -min {slot}M -max {slot}M\nRun <Obey$Dir>.RunImage %*0\n'),
+            ('!Run',0xfeb,f'Obey <Obey$Dir>.!Boot\nWimpSlot -min {slot}M -max {slot}M\nRun <Obey$Dir>.{image} %*0\n'),
             ('!Sprites',0xff9,sprite(name,name=="!CoreTest"))]
 
 if __name__=="__main__":
@@ -56,16 +57,7 @@ if __name__=="__main__":
         ('Shared/Welcome',0xfff,'Shared is common to all machines in this copy of !RPCEmu.\n'),
         ('HostFS/Welcome',0xfff,'HostFS works. This text came from !RPCEmu.HostFS on the host\n'),
         ('Modules/Order',0xfff,'# One guest module filename per line. See !Help.\n'),
-        ('HostTest',0xfeb,'Obey <Obey$Dir>.!Run -hosttest\n'),
-        ('Bench',0xfeb,'Obey <Obey$Dir>.!Run -bench\n'),
-        ('BenchBoth',0xfeb,'Obey <Obey$Dir>.!Run -benchboth\n'),
-        ('BenchCPU',0xfeb,'Obey <Obey$Dir>.!Run -benchcpu\n'),
-        ('CPUJIT',0xfeb,'Obey <Obey$Dir>.!Run -cpujit\n'),
-        ('BenchJIT',0xfeb,'Obey <Obey$Dir>.!Run -benchjit\n'),
-        ('BenchBands',0xfeb,'Obey <Obey$Dir>.!Run -benchbands\n'),
-        ('RunNEON',0xfeb,'Obey <Obey$Dir>.!Run -neon %*0\n'),
-        ('RunImage',0xff8,(build/'pi4'/'RunImage,ff8').read_bytes()),
-        ('Probe',0xff8,(build/'pi4'/'Probe,ff8').read_bytes()),
+        ('!RunImage',0xff8,(build/'pi4'/'!RunImage,ff8').read_bytes()),
         ('ShareFS',0xfff,(root/'ShareFS.txt').read_bytes()),
         ('!Help',0xfff,(root/'Help.txt').read_bytes()),
         ('Licences/ReadMe',0xfff,(root/'Licences.txt').read_bytes()),

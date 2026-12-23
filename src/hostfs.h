@@ -22,6 +22,7 @@ typedef struct {
 
 
 extern int hostfs_enabled, hostfs_skip;
+extern unsigned hostfs_pending_cs,hostfs_elapsed_cs;
 extern unsigned hostfs_registered, hostfs_calls, hostfs_read, hostfs_written, hostfs_errors;
 extern void hostfs(ARMul_State *state);
 extern void hostfs_init(void);

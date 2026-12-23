@@ -4,7 +4,9 @@
  * memory access except fixed register slots and the balanced stack save.
  * Never let a guest register number select a host PC, SP, SL or FP. */
 static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
-    if(!b->branch || b->branch>15 || b->delta || b->stable || !b->count ||
+    unsigned base=15,stores=0,muls=0;
+    int strip=!b->branch;
+    if((strip && b->count<8) || b->branch>15 || b->delta || b->stable || !b->count ||
        b->count>LOOP_LEN || (b->psr_index!=15 && b->psr_index!=16))return NULL;
     static const unsigned host[]={1,2,4,5,6,7,8,9};
     unsigned map[16]={0},live=0,dirty=0;
@@ -12,6 +14,17 @@ static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
     for(unsigned i=0;i<b->count;i++){
         const LoopOp *u=b->ops+i;
         unsigned op=u->op;
+        if(op==36){
+            live|=1u<<u->rn | 1u<<((u->word>>8)&15);
+            dirty|=1u<<u->rd;muls++;continue;
+        }
+        if(strip && (op==32 || op==34) && u->cond==14 &&
+           !(u->word&0x02400fffu) && (base==15 || base==u->rn)){
+            base=u->rn;
+            if(op==32)dirty|=1u<<u->rd;
+            else{live|=1u<<u->rd;stores++;}
+            continue;
+        }
         if(!alu_op(op))return NULL;
         if(u->cond>14 || u->rn>14 || u->rd>14)return NULL;
         if(!full_flags && (u->cond!=14 || (op>=10 && op<=15)))needs_flags=1;
@@ -24,6 +37,8 @@ static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
         }
         if(op<17 || op>23)dirty|=1u<<u->rd;
     }
+    if(dirty&(1u<<base))return NULL;
+    entry->base=base;entry->stores=stores;entry->muls=muls;
     live|=dirty;
     unsigned k=0;
     for(unsigned bits=live;bits;bits&=bits-1){
@@ -46,6 +61,15 @@ static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
         const LoopOp *u=b->ops+i;
         unsigned op=u->op;
         uint32_t insn=((uint32_t)u->cond<<28)|(op<<20);
+        if(op==36){
+            out[n++]=((uint32_t)u->cond<<28)|0x90u|(map[u->rd]<<16)|
+                     (map[(u->word>>8)&15]<<8)|map[u->rn];
+            continue;
+        }
+        if(op==32 || op==34){
+            out[n++]=(op==32?0xe5930000u:0xe5830000u)|(map[u->rd]<<12);
+            continue;
+        }
         if(!unary_op(op))insn|=map[u->rn]<<16;
         if(op<17 || op>23)insn|=map[u->rd]<<12;
         if(u->word&(1u<<25))insn|=(1u<<25)|(u->word&4095);
@@ -57,11 +81,14 @@ static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
         out[n++]=insn;
     }
     out[n++]=0xe10fc000; /* mrs ip,cpsr */
+    unsigned cond=0;
+    if(!strip){
     out[n++]=0xe2433001; /* sub r3,r3,#1, keep guest flags */
-    unsigned cond=b->branch-1;
+    cond=b->branch-1;
     if(cond!=14){out[n]=forward(cond^1,n,n+3);n++;}
     out[n++]=0xe3530000; /* cmp r3,#0 */
     out[n]=forward(1,n,again);n++;
+    }
     for(unsigned i=0;i<15;i++)if(dirty&(1u<<i))
         out[n++]=0xe5800000u|(map[i]<<12)|(4*i);
     out[n++]=0xe128f00c; /* restore predicate for final branch result */
@@ -71,10 +98,11 @@ static LoopFn compile_resident(const Loop *b,NativeLoop *entry){
     out[n++]=0xe181100c;
     out[n++]=0xe5801000u|psr;
     out[n++]=0xe3a00000u|b->count;
+    if(!strip){
     out[n++]=(cond<<28)|0x03800080u;
     out[n++]=0xe1800403; /* orr r0,r0,r3,lsl #8 */
+    }
     if(save)out[n++]=0xe8bd0000u|save;
     out[n++]=0xe12fff1e;
-    if(_swix(OS_SynchroniseCodeAreas,_INR(0,2),1,out,out+n-1))return NULL;
-    return (LoopFn)out;
+    return finish_code(entry,n);
 }

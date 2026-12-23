@@ -18,7 +18,7 @@ For a machine called **RO402**, Shift-double-click !RPCEmu on the host and open 
 
 Default uses the same layout directly inside !RPCEmu. LastVM records the last saved machine. Timmins' 2.0.0 stores CMOS as cmos.ram in each machine directory. The native name is **CMOS**. A normal reset preserves guest settings and recalculates the checksum and hardware-dependent bytes. To reset the settings, quit, back up CMOS and move it aside. If a pending CMOSOld or CMOSNew exists, preserve all copies and restore a known complete 256-byte image before reopening.
 
-**Upgrade** with RPCEmu closed. Back up your existing application. Keep !Run, RunImage, !Help and Licences from the new release together. Preserve Machines, LastVM and your Default machine files. Keep your existing Shared folder. An in-place update creates Shared on first use if it is missing. The older Share directory is a private HostFS folder.
+**Upgrade** with RPCEmu closed. Back up your existing application. Keep !Run, !RunImage, !Help and Licences from the new release together. Preserve Machines, LastVM and your Default machine files. Keep your existing Shared folder. An in-place update creates Shared on first use if it is missing. The older Share directory is a private HostFS folder.
 
 ## Guest RAM
 
@@ -241,9 +241,8 @@ NEON facility greys out the box.
 
 NEON accelerates the 32-bit display copy with a linear palette. Other
 palettes keep normal conversion. Speed is independent, so **Native trial**
-can be selected at the same time. RunNEON remains a shortcut for opening
-Choices with the tick set. It uses the same RunImage. On upgrade replace
-the old RunNEON shortcut too. The old NeonImage file is no longer used.
+can be selected at the same time. Tick **Use NEON** in Choices. Older
+RunNEON and NeonImage files are no longer needed.
 
 BenchCPU and CPUJIT initialise the same machine as Bench, replace only its
 private ROM buffer with a five-instruction arithmetic loop, and run without

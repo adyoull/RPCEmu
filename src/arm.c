@@ -590,6 +590,7 @@ arm_unpredictable(uint32_t opcode)
 }
 
 #include "loops.h"
+static uint32_t linear_lo,linear_hi;
 
 /**
  * Execute several ARM instructions.
@@ -617,6 +618,16 @@ arm_exec(void)
 				continue;
 			}
 		}
+#ifdef RPCEMU_NO_DEBUGGER
+        /* Resume long hot spans at a new 200-slot boundary, even across
+         * guest pages. The range is a hint, never an executable pointer. */
+        if(!linecyc && native_enabled && !debugger_hook_active && !arm.event &&
+           PC>=linear_lo && PC<linear_hi &&
+           (arm.r15_mask==0xfffffffcu || (arm.r15_mask==0x03fffffcu && pccache<0x3fff))){
+            unsigned used=loop_run(pccache2+(PC>>2),PC,200);
+            if(used){linecyc+=used-1;goto skip;}
+        }
+#endif
 		opcode = pccache2[PC >> 2];
 
 		/* Gated on the cached flag rather than calling in unconditionally:
@@ -1869,7 +1880,11 @@ arm_exec(void)
 					 * code. Never use those bits to index the code mapping.
 					 * Leave the final 26-bit page to ordinary dispatch. */
 					uint32_t next=(arm.reg[15]-4)&arm.r15_mask;
-					if(offset==0xfffffff8u){
+					if(native_enabled && -offset>=4*LOOP_LEN && -offset<=16384u){
+                            linear_lo=next;
+                            linear_hi=next-offset-8;
+                        }
+                        if(offset==0xfffffff8u){
 						/* Taken B to self, no state change until device service. */
 						spin_slots+=199-linecyc;linecyc=199;
 					}else if ((next>>12)==pccache) {
@@ -2007,6 +2022,9 @@ skip:
 		arm.reg[15] += 4;
 	}
 	inscount += 200;
+    extern unsigned hostfs_pending_cs;
+    extern void file_clock_boundary(void);
+    if(hostfs_pending_cs)file_clock_boundary();
 
 	return 200;
 }

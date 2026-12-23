@@ -154,6 +154,9 @@ static void common_trial(void)
     r[9]=6;r[0]=23;r[2]=NAME;r[4]=BUF;r[6]=7;hostfs(&state);
     CHECK(r[9]==6 && r[2]==BUF && r[4]==0);
     for(unsigned j=0;j<7;j++)CHECK(mem_read8(BUF+j)=="Shared"[j]);
+    mem_write8(BUF+6,0xa5);
+    r[9]=6;r[0]=23;r[2]=NAME;r[4]=BUF;r[6]=6;hostfs(&state);
+    CHECK(r[9]==ACCESS && mem_read8(BUF+6)==0xa5);
     put(NAME,"SharedX");CHECK(call(6,23,0,NAME,0,0)==NO_DISC);
     put(NAME,":sHaReD.$");CHECK(!call(6,0,NAME,0,0,0));
     CHECK(!call(6,30,NAME,0,0,0) && r[0]==0);
@@ -198,6 +201,31 @@ static void shared_write_trial(void)
     CHECK(share_writable && !shared_writable);
     CHECK(profile_create("First") && profile_type(profile.shared_ro)==0);
     CHECK(share_start() && shared_writable && !share_writable);
+    /* ROMark uses whole-file OS_File create, load, save and delete.
+     * Check both sides of an unaligned SIMM boundary on a 256 MB guest. */
+    if(BUF==0x17fffffcu){
+        unsigned bytes=8u<<20;
+        put(NAME,":Shared.$.ROMTest");
+        mem_write8(BUF-1,0x57);mem_write8(BUF+bytes,0x76);
+        memset(r,0,sizeof r);
+        r[9]=5;r[0]=7;r[1]=NAME;r[2]=0xfffffd5c;r[5]=bytes;
+        hostfs(&state);CHECK(r[9]==5);
+        CHECK(!call(5,255,NAME,BUF,0,0) && r[4]==bytes);
+        for(unsigned i=0;i<bytes;i+=4093){
+            CHECK(!mem_read8(BUF+i));
+            mem_write8(BUF+i,(unsigned char)(i+65));
+        }
+        memset(r,0,sizeof r);
+        r[9]=5;r[1]=NAME;r[2]=0xffffff5c;r[4]=BUF;r[5]=BUF+bytes;
+        hostfs(&state);CHECK(r[9]==5);
+        for(unsigned i=0;i<bytes;i+=4093)mem_write8(BUF+i,0);
+        CHECK(!call(5,255,NAME,BUF,0,0) && r[4]==bytes);
+        for(unsigned i=0;i<bytes;i+=4093)
+            CHECK(mem_read8(BUF+i)==(unsigned char)(i+65));
+        CHECK(mem_read8(BUF-1)==0x57 && mem_read8(BUF+bytes)==0x76);
+        CHECK(!call(5,6,NAME,0,0,0));
+        puts("PASS Shared 8 MB create, load, save, reload and delete across SIMMs");
+    }
     put(NAME,":Shared.$.TestFile");
     CHECK(!call(0,1,NAME,0,0,0) && r[1]);
     unsigned h=r[1];
@@ -246,6 +274,17 @@ int main(int argc,char **argv)
 #ifdef __riscos__
         shared_write_trial();
 #else
+        if(high){
+            unsigned bytes=8u<<20;
+            put(NAME,":Shared.$.Bulk");
+            mem_write8(BUF-1,0x57);mem_write8(BUF+bytes,0x76);
+            CHECK(!call(5,255,NAME,BUF,0,0) && r[4]==bytes);
+            for(unsigned i=0;i<bytes;i+=4093)CHECK(mem_read8(BUF+i)==(i&255));
+            CHECK(mem_read8(BUF-1)==0x57 && mem_read8(BUF+bytes)==0x76);
+            CHECK(call(5,255,NAME,0xfffff000u,0,0)==ACCESS);
+            CHECK(call(5,255,NAME,0x03000000u,0,0)==ACCESS);
+            puts("PASS Shared 8 MB load, guards and invalid ranges");
+        }
         put(NAME,":Shared.$.Link");
         CHECK(!call(5,5,NAME,0,0,0) && !r[0]);
 #endif

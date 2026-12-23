@@ -8,14 +8,30 @@
 #include "cp15.h"
 #include "mem.h"
 #include <strings.h>
+#ifdef __riscos__
+#include <kernel.h>
+#include <swis.h>
+static unsigned io_now(void){return (unsigned)_swi(OS_ReadMonotonicTime,_RETURN(0));}
+#elif defined(HOSTFS_TIMING_TEST)
+#include <time.h>
+static unsigned io_now(void){
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (unsigned)t.tv_sec*100u+(unsigned)t.tv_nsec/10000000u;
+}
+#else
+/* Keep synthetic host traces repeatable. */
+static unsigned io_now(void){return 0;}
+#endif
 
 #define LIMIT (32u*1024u*1024u)
 #define MAX_HANDLES 64
 #define TRY(call) do {int result_=(call); if(result_) return result_;} while(0)
 typedef struct { int used,file,update; ShareDisc disc; char path[PATH_CAP]; } Handle;
 static Handle handles[MAX_HANDLES+1];
-static unsigned char block[16384];
+static unsigned char block[65536];
 int hostfs_enabled, hostfs_skip;
+unsigned hostfs_pending_cs,hostfs_elapsed_cs;
 unsigned hostfs_registered,hostfs_calls,hostfs_read,hostfs_written,hostfs_errors;
 
 void hostfs_reset(void)
@@ -23,6 +39,7 @@ void hostfs_reset(void)
     for(unsigned i=1;i<=MAX_HANDLES;i++)
         if(handles[i].used) share_close(handles[i].file);
     memset(handles,0,sizeof handles);
+    hostfs_pending_cs=0;
     hostfs_registered=hostfs_calls=hostfs_read=hostfs_written=hostfs_errors=0;
 }
 void hostfs_init(void)
@@ -117,6 +134,31 @@ static void info(ShareDisc disc,uint32_t *r,const Catalogue *c)
     r[2]=c->load;r[3]=c->exec;r[4]=c->size;
     r[5]=can_write(disc)?c->attrs:c->attrs&~0x22u;
 }
+/* The complete range was validated before entering this routine. Let
+ * the normal first byte access install a map and mark dirty pages. Never
+ * span a guest page or bypass a slow mapping, ROM protection or byte order. */
+static void copy_block(uint32_t addr,unsigned char *buf,unsigned len,int from_guest)
+{
+    while(len){
+        unsigned n=4096-(addr&4095);
+        if(n>len)n=len;
+        if(from_guest)*buf=mem_read8(addr);
+        else mem_write8(addr,*buf);
+#if defined(RPCEMU_NO_DEBUGGER) && !defined(_RPCEMU_BIG_ENDIAN)
+        uintptr_t map=(from_guest?vraddrl:vwaddrl)[addr>>12];
+        if(!(map&(from_guest?1u:3u))){
+            unsigned char *ptr=(unsigned char *)(map+addr);
+            if(from_guest)memcpy(buf+1,ptr+1,n-1);
+            else memcpy(ptr+1,buf+1,n-1);
+        }else
+#endif
+        for(unsigned i=1;i<n;i++){
+            if(from_guest)buf[i]=mem_read8(addr+i);
+            else mem_write8(addr+i,buf[i]);
+        }
+        addr+=n;buf+=n;len-=n;
+    }
+}
 static int transfer(ShareDisc disc,int file,uint32_t pos,uint32_t addr,uint32_t size,int writing,int zeros)
 {
     if(size>LIMIT || pos>0x7fffffffu-size || (!zeros && !valid(addr,size,!writing)))
@@ -125,10 +167,10 @@ static int transfer(ShareDisc disc,int file,uint32_t pos,uint32_t addr,uint32_t 
     while(size){
         unsigned n=size<sizeof block?size:sizeof block;
         if(writing && !zeros)
-            for(unsigned i=0;i<n;i++)block[i]=mem_read8(addr+i);
+            copy_block(addr,block,n,1);
         TRY(share_io(disc,file,pos,block,n,writing));
         if(!writing){
-            for(unsigned i=0;i<n;i++)mem_write8(addr+i,block[i]);
+            copy_block(addr,block,n,0);
             hostfs_read+=n;
         }else hostfs_written+=n;
         pos+=n;addr+=n;size-=n;
@@ -332,7 +374,7 @@ static int func(uint32_t *r)
         }
         r[2]=r[4];
         if(!r[4]){r[4]=6;return 0;}
-        if(r[6]<6)return ACCESS;
+        if(r[6]<7)return ACCESS; /* six letters and the terminator */
         TRY(send_bytes(r[4],(const unsigned char *)(disc==SHARED_DISC?"Shared":"HostFS"),7));
         r[4]=0;return 0;
     case 24:r[4]=UINT32_MAX;return 0;
@@ -366,6 +408,11 @@ void hostfs(ARMul_State *state)
         return;
     }
     hostfs_calls++;
+    /* Synchronous FileSwitch work stops the emulated CPU. Measure on
+     * core 0, including open/close and catalogue updates for whole files. */
+    int timed=(r[9]==5 && (r[0]==0 || r[0]==7 || r[0]==255)) ||
+              r[9]==1 || r[9]==2 || (r[9]==3 && r[0]==8);
+    unsigned begin=timed?io_now():0;
     if(!hostfs_registered)err=ACCESS;
     else switch(r[9]){
         case 0:err=open_file(r);break;
@@ -373,6 +420,13 @@ void hostfs(ARMul_State *state)
         case 5:err=file_op(r);break;
         case 6:err=func(r);break;
         default:err=UNSUPPORTED;
+    }
+    if(timed){
+        unsigned cs=io_now()-begin;
+        /* Don't replay long host stalls or a clock discontinuity. */
+        if(cs>100-hostfs_pending_cs)cs=100-hostfs_pending_cs;
+        hostfs_pending_cs+=cs;
+        hostfs_elapsed_cs+=cs;
     }
     if(err){
         if(hostfs_errors++<10)

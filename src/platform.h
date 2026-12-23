@@ -14,6 +14,7 @@ uint32_t *frame_resize(int x,int y);
 extern int width,height,out_w,out_h,dirty_low,dirty_high;
 extern unsigned updates, image_reads, frames, allocations;
 extern uint64_t guest_ns, executed;
+void guest_clock_resume(unsigned time,int realtime);
 extern const char *image_path;
 void start_machine(const char *romfile, const char *disc, unsigned mb, Model model, unsigned rate, unsigned video_mb);
 void start_trial_machine(void);

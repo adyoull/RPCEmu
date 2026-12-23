@@ -8,7 +8,15 @@ PI_FLAGS = -march=armv7-a -mtune=cortex-a15 -marm -mfloat-abi=soft -mfpu=fpa -mn
 PI_UNITS = build/pi4/neon.o $(addprefix build/pi4/,$(addsuffix .o,$(UNITS) platform))
 ARM = $(addprefix build/arm/,$(addsuffix .o,$(UNITS) platform))
 .PHONY: all host native pi4
+# The application source archive omits standalone development tools.
+ifeq ($(wildcard src/probe.c),)
+all: app
+else
 all: host pi4 core
+endif
+.PHONY: app
+app: build/pi4/!RunImage,ff8
+	python3 -B package.py
 host: build/probe
 
 # RPCEmu Extended 2.0.0 guest modules. Link at zero and strip the ELF container.
@@ -33,15 +41,15 @@ build/host/podulerom.o build/arm/podulerom.o build/pi4/podulerom.o build/host/ne
 # Both Wimp frontends use the native release number, including the build.
 build/pi4/wimp.o build/arm/wimp.o: VERSION
 build/pi4/wimp.o build/arm/wimp.o: OPTIONS += -DRPCEMU_VERSION='"$(strip $(file <VERSION))"'
-native: build/Probe,ff8 build/RunImage,ff8
-pi4: build/pi4/Probe,ff8 build/pi4/RunImage,ff8
+native: build/Probe,ff8 build/!RunImage,ff8
+pi4: build/pi4/Probe,ff8 build/pi4/!RunImage,ff8
 build/pi4/neon.o: src/neon.s
 	@mkdir -p $(@D)
 	$(CROSS)gcc $(PI_FLAGS) -c $< -o $@
 build/pi4/%.o: src/%.c Makefile
 	@mkdir -p $(@D)
 	@$(CROSS)gcc $(OPTIONS) $(PI_FLAGS) -DRPCEMU_NEON_SWITCH -Wall -c $< -o $@
-build/pi4/RunImage,ff8: $(PI_UNITS) build/pi4/wimp.o
+build/pi4/!RunImage,ff8: $(PI_UNITS) build/pi4/wimp.o
 	$(CROSS)gcc $(PI_FLAGS) -static -Wl,--gc-sections -o $@.elf $^ -lm
 	$(dir $(CROSS))elf2aif $@.elf $@
 # Standalone, bounded trials. These objects never enter the normal app.
@@ -119,7 +127,11 @@ build/coreselect: tests/coreselect.c src/mwc_job.h core/provider.h
 build/exchange: tests/exchange.c src/exchange.h
 	@mkdir -p build
 	gcc -std=gnu11 -Wall -Wextra -O2 -pthread $< -o $@
-check: build/exchange build/coreselect build/vram402 build/idewrite build/reglist build/accesscheck build/netcheck build/profiles build/hostcheck build/stress build/threadprobe build/geometry build/worker build/input host
+build/clockcheck: tests/clockcheck.c src/clock_follow.h
+	@mkdir -p build
+	gcc -std=gnu11 -O2 -Isrc $< -o $@
+check: build/clockcheck build/exchange build/coreselect build/vram402 build/idewrite build/reglist build/accesscheck build/netcheck build/profiles build/hostcheck build/stress build/threadprobe build/geometry build/worker build/input host
+	./build/clockcheck
 	timeout 40 ./build/exchange
 	@for scenario in absent old level none refused fault; do ./build/coreselect $$scenario || exit 1; done
 	@echo PASS optional MWC discovery, fallback and exclusive guest ownership
@@ -149,7 +161,7 @@ build/probe: $(HOST)
 build/Probe,ff8: $(ARM) build/arm/probe.o
 	$(CROSS)gcc -static -Wl,--gc-sections -o $@.elf $^ -lm
 	$(dir $(CROSS))elf2aif $@.elf $@
-build/RunImage,ff8: $(ARM) build/arm/wimp.o
+build/!RunImage,ff8: $(ARM) build/arm/wimp.o
 	$(CROSS)gcc -static -Wl,--gc-sections -o $@.elf $^ -lm
 	$(dir $(CROSS))elf2aif $@.elf $@
 -include $(wildcard build/mwc/*.d build/arm/*.d build/pi4/*.d build/host/*.d)

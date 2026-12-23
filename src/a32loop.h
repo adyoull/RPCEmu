@@ -7,13 +7,20 @@
 #include <kernel.h>
 #include <swis.h>
 typedef unsigned (*LoopFn)(uint32_t *,uintptr_t *,uintptr_t *,uintptr_t);
-enum { EMIT_WORDS=24*LOOP_LEN+24 };
+enum { EMIT_WORDS=384 };
 typedef struct {
     uint32_t code[EMIT_WORDS];
     LoopFn fn;
-    unsigned linked;
+    unsigned linked,size,version,base,stores,muls;
 } NativeLoop;
-static NativeLoop emitted[LOOP_COUNT];
+static NativeLoop emitted[LOOP_COUNT],staged_image;
+static LoopFn finish_code(NativeLoop *e,unsigned n){
+    e->size=n;
+    /* Staged words are data. Only synchronise the final executable copy. */
+    if(e==&staged_image)return (LoopFn)e->code;
+    if(_swix(OS_SynchroniseCodeAreas,_INR(0,2),1,e->code,e->code+n-1))return NULL;
+    return (LoopFn)e->code;
+}
 static uint32_t forward(unsigned cond,unsigned at,unsigned dest){
     return (cond<<28)|0x0a000000u|((dest-at-2)&0xffffff);
 }
@@ -36,6 +43,7 @@ static unsigned emit_offset(uint32_t *out,const LoopOp *u){
 }
 static LoopFn compile_loop(const Loop *b,NativeLoop *native){
     uint32_t *out=native->code;
+    native->muls=0;
     unsigned exits[LOOP_LEN*3],conditions[LOOP_LEN*3],nx=0,n=0;
     if(!b->count || b->count>LOOP_LEN)return NULL;
     if(b->psr_index!=15 && b->psr_index!=16)return NULL;
@@ -56,7 +64,12 @@ static LoopFn compile_loop(const Loop *b,NativeLoop *native){
         unsigned skip=n;
         if(u->cond!=14)n++;
         out[n++]=0xe5902000u+4*u->rn;
-        if(u->op>=32){
+        if(u->op==36){
+            out[n++]=0xe5903000u+4*((u->word>>8)&15);
+            out[n++]=0xe00c0392u; /* MUL ip,r2,r3 */
+            out[n++]=0xe580c000u+4*u->rd;
+            native->muls++;
+        }else if(u->op>=32){
             int store=u->op>=34;
             if(u->op>35 || (store && !b->has_store))return NULL;
             if(u->imm>4095)return NULL;
@@ -140,6 +153,5 @@ static LoopFn compile_loop(const Loop *b,NativeLoop *native){
     }
     out[n++]=0xe1a00002;
     out[n++]=0xe12fff1e;
-    if(_swix(OS_SynchroniseCodeAreas,_INR(0,2),1,out,out+n-1))return NULL;
-    return (LoopFn)out;
+    return finish_code(native,n);
 }

@@ -1,3 +1,21 @@
 * -text
 *.pdf binary
 *.png binary
+
+# Keep source downloads focused on the desktop application.
+/bench export-ignore
+/tests export-ignore
+/core/* export-ignore
+/core/provider.h -export-ignore
+/BENCHMARKS.md export-ignore
+/NativeBench.txt export-ignore
+/MWCLab.txt export-ignore
+/CoreTest.txt export-ignore
+/CORE.md export-ignore
+/PI4.md export-ignore
+/DEVELOPMENT.md export-ignore
+/src/corebench.c export-ignore
+/src/probe.c export-ignore
+/package_mwc.py export-ignore
+/package_trial.py export-ignore
+/release.py export-ignore

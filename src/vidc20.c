@@ -402,20 +402,7 @@ int vidc_set_neon(int enable){
 }
 /* Unmodified 32-bit palette. Mask the unused high byte even on
  * direct copies. The caller bounds the run by DMA wrap and dirty page. */
-static inline void scan32(uint32_t *dst,const uint8_t *src,unsigned n){
-#ifdef RPCEMU_NEON_SWITCH
-    if(neon_on && n>=4 && !(n&3)){
-        vidc_neon_copy(dst,src,n);
-        vidc_neon_runs++;vidc_neon_pixels+=n;
-        return;
-    }
-#endif
-    for(;n;n--,src+=4,dst++){
-        uint32_t pixel;
-        memcpy(&pixel,src,4);
-        *dst=pixel&0xffffffu;
-    }
-}
+#include "raster.h"
 static void
 vidc_palette_update(void)
 {
@@ -1147,6 +1134,7 @@ vidcthread(void)
 	/* Flyback, the buffer swap and the write-TLB invalidation have
 	 * already happened. Unchanged pixels need no raster or Wimp plot. */
 	if (unchanged_scanout()) return;
+	span_begin();
 
 	drawit = thr.dirtybuffer[addr >> 12];
 	if (drawit) {
@@ -1336,6 +1324,17 @@ vidcthread(void)
 			}
 			for (x = 0; x < thr.vidc_xsize; x += 16) {
 				if (drawit) {
+#ifndef _RPCEMU_BIG_ENDIAN
+                    unsigned n=4096-(addr&4095);
+                    if(n>vidend-addr)n=vidend-addr;
+                    if(n>(unsigned)(thr.vidc_xsize-x))n=thr.vidc_xsize-x;
+                    n&=~15u;
+                    if(n){
+                        span_copy(vidp+x,ramp+addr,n);
+                        x+=n-16;addr+=n;
+                    }else
+#endif
+                    {
 					int xx;
 					for (xx = 0; xx < 16; xx += 4) {
 #ifdef _RPCEMU_BIG_ENDIAN
@@ -1351,6 +1350,7 @@ vidcthread(void)
 #endif
 						addr += 4;
 					}
+                    }
 				} else {
 					addr += 16;
 				}
@@ -1451,7 +1451,7 @@ vidcthread(void)
 						if(n>(vidend-addr)/4)n=(vidend-addr)/4;
 						if(n>(unsigned)(thr.vidc_xsize-x))n=thr.vidc_xsize-x;
 						n&=~3u;
-						scan32(vidp+x,ramp+addr,n);
+						span_copy(vidp+x,ramp+addr,n);
 						x+=n-4;addr+=4*n;
 					}else
 #endif
@@ -1488,6 +1488,7 @@ vidcthread(void)
 		fatal("Bad BPP %i\n", thr.bpp);
 	}
 
+	span_end();
 	/* Cursor layer is plotted over regular display */
 	if (thr.cursorheight > 1) {
 		/* Calculate host address of cursor data from physical address.
