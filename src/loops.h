@@ -440,6 +440,17 @@ int loop_test(void){
     if(PC!=28 || arm.reg[0]!=40 || arm.reg[2] || arm.reg[3] || arm.reg[4] || loop_rounds==prior)return 10;
     cpu_trial_init();cpu_trial_step();
     if(PC || cpu_trial_result()!=400)return 11;
+    /* SMLAL and SMLALS with a negative operand, through the interpreter:
+     * -2 * 3 + 1. GCC 4.7 once turned these into unsigned UMLAL. */
+    for(unsigned flags=0;flags<2;flags++){
+        rom[0]=0xe0e10392u|(flags<<20);rom[1]=0xeafffffe;
+        arm.reg[0]=1;arm.reg[1]=0;arm.reg[2]=0xfffffffeu;arm.reg[3]=3;
+        arm.reg[15]=8;pccache=~0u;
+        arm_exec();
+        if(arm.reg[0]!=0xfffffffbu || arm.reg[1]!=0xffffffffu)return 19;
+    }
+    puts("PASS signed multiply accumulate");
+    cpu_trial_init();cpu_trial_step();
     unsigned initial=spin_slots;
     rom[0]=0xe3500001;rom[1]=0x1afffffd;
     arm.reg[0]=0;arm_exec();

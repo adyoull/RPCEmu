@@ -589,6 +589,21 @@ arm_unpredictable(uint32_t opcode)
 	}
 }
 
+/**
+ * Add the RdHi:RdLo accumulator to the product of a SMLAL.
+ *
+ * Done a word at a time on purpose. Given a 64-bit addition, GCC 4.7 merges it
+ * with the signed multiply into UMLAL, which is wrong for negative operands.
+ */
+static inline uint64_t
+arm_accumulate_signed(uint64_t product, uint32_t low, uint32_t high)
+{
+	const uint32_t sum = (uint32_t) product + low;
+	const uint32_t carry = sum < low;
+
+	return ((uint64_t) ((uint32_t) (product >> 32) + high + carry) << 32) | sum;
+}
+
 #include "loops.h"
 static uint32_t linear_lo,linear_hi;
 
@@ -875,9 +890,8 @@ arm_exec(void)
 					// SMLAL
 					int64_t mula = (int64_t) (int32_t) arm.reg[MULRS];
 					int64_t mulb = (int64_t) (int32_t) arm.reg[MULRM];
-					int64_t current = ((int64_t) arm.reg[MULRD] << 32) |
-					                  arm.reg[MULRN];
-					int64_t mulres = (mula * mulb) + current;
+					const uint64_t mulres = arm_accumulate_signed((uint64_t) (mula * mulb),
+					    arm.reg[MULRN], arm.reg[MULRD]);
 
 					arm.reg[MULRN] = (uint32_t) mulres;
 					arm.reg[MULRD] = (uint32_t) (mulres >> 32);
@@ -892,9 +906,8 @@ arm_exec(void)
 					// SMLALS
 					int64_t mula = (int64_t) (int32_t) arm.reg[MULRS];
 					int64_t mulb = (int64_t) (int32_t) arm.reg[MULRM];
-					int64_t current = ((int64_t) arm.reg[MULRD] << 32) |
-					                  arm.reg[MULRN];
-					int64_t mulres = (mula * mulb) + current;
+					const uint64_t mulres = arm_accumulate_signed((uint64_t) (mula * mulb),
+					    arm.reg[MULRN], arm.reg[MULRD]);
 
 					arm.reg[MULRN] = (uint32_t) mulres;
 					arm.reg[MULRD] = (uint32_t) (mulres >> 32);
