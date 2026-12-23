@@ -76,6 +76,10 @@ extern uintptr_t *vraddrl;
  */
 #define VADDR_RING_SIZE 16384
 
+/* Slots at and beyond this index are empty in all four rings. */
+extern int vaddr_used;
+extern void mem_vaddr_restart(void);
+
 extern uint32_t vraddrls[2][VADDR_RING_SIZE],vraddrphys[2][VADDR_RING_SIZE];
 
 extern uintptr_t *vwaddrl;
