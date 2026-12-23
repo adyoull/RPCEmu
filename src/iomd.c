@@ -211,11 +211,28 @@ static int flyback=0;
 
 static uint32_t old_timer_ticks;
 
+/* nsec / 500. Guest timer polls ask for this constantly, and 32-bit hosts
+ * call a library routine for a 64-bit divide. Work from a recent multiple. */
+static uint32_t
+timer_ticks(uint64_t nsec)
+{
+	static uint64_t base_nsec;
+	static uint32_t base_ticks;
+
+	if (nsec < base_nsec || nsec - base_nsec > 0xffffffffu) {
+		const uint64_t ticks = nsec / 500;
+
+		base_nsec = ticks * 500;
+		base_ticks = (uint32_t) ticks;
+	}
+	return base_ticks + (uint32_t) (nsec - base_nsec) / 500u;
+}
+
 int iomd_timer0_stable(uint32_t value)
 {
     return iomd.t0.out_latch==(uint32_t)iomd.t0.counter &&
            (iomd.t0.out_latch&255)==value &&
-           old_timer_ticks==(uint32_t)(rpcemu_nsec_timer_ticks()/500);
+           old_timer_ticks==timer_ticks(rpcemu_nsec_timer_ticks());
 }
 
 void
@@ -240,7 +257,7 @@ updateirqs(void)
 void
 iomd_update_timers(uint64_t nsec_timer)
 {
-	const uint32_t new_timer_ticks = (uint32_t) (nsec_timer / 500); // Number of timer ticks since timer epoch
+	const uint32_t new_timer_ticks = timer_ticks(nsec_timer); // Number of timer ticks since timer epoch
 	const int32_t ticks = (int32_t) (new_timer_ticks - old_timer_ticks);
 
 	if (ticks <= 0) {

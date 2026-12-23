@@ -69,6 +69,9 @@ static uintptr_t vraddrl_mode[2][0x100000];
 static uintptr_t vwaddrl_mode[2][0x100000];
 
 /* The current privilege level's maps. */
+/* A single-entry purge can only be done page by page when nothing in that
+ * megabyte came from a section or a 64 KB page. One flag per megabyte. */
+static uint8_t tlb_big[4096];
 uintptr_t *vraddrl = vraddrl_mode[0];
 uintptr_t *vwaddrl = vwaddrl_mode[0];
 
@@ -158,7 +161,7 @@ cp15_vaddr_reset(void)
 	int m;
 
 	for (m = 0; m < 2; m++) {
-		for (c = 0; c < VADDR_RING_SIZE; c++) {
+		for (c = 0; c < vaddr_used; c++) {
 			if (vraddrls[m][c] != 0xFFFFFFFF) {
 				vraddrl_mode[m][vraddrls[m][c]] = 0xFFFFFFFF;
 				vraddrls[m][c] = 0xFFFFFFFF;
@@ -171,6 +174,7 @@ cp15_vaddr_reset(void)
 			}
 		}
 	}
+	mem_vaddr_restart();
 }
 
 /**
@@ -203,7 +207,7 @@ cp15_tlb_invalidate_physical(uint32_t addr)
 	int m;
 
 	for (m = 0; m < 2; m++) {
-		for (c = 0; c < VADDR_RING_SIZE; c++) {
+		for (c = 0; c < vaddr_used; c++) {
 			/* Skip unused ring slots: cp15_reset() invalidates vwaddrls[]
 			   (to 0xffffffff) but leaves vwaddrphys[] stale, so a stale
 			   phys entry can still match here after a reset - indexing
@@ -265,6 +269,7 @@ cp15_reset(CPUModel cpu_model)
 	memset(vwaddrl_mode, 0xff, sizeof(vwaddrl_mode));
 	memset(vraddrls, 0xff, sizeof(vraddrls));
 	memset(vwaddrls, 0xff, sizeof(vwaddrls));
+	mem_vaddr_restart();
 }
 
 /**
@@ -284,7 +289,27 @@ cp15_tlb_flush_all(void)
 	clearmemcache();
 	cp15_tlb_flush();
 	cp15_vaddr_reset();
+	memset(tlb_big, 0, sizeof(tlb_big));
 	flushes++;
+}
+
+static void
+cp15_tlb_purge(uint32_t addr)
+{
+	const uint32_t page = addr >> 12;
+
+	if (tlb_big[addr >> 20]) {
+		cp15_tlb_flush_all();
+		return;
+	}
+	clearmemcache();
+	tlbcache[page] = 0xffffffff;
+	tlbperm[page] = 0;
+	vraddrl_mode[0][page] = vraddrl_mode[1][page] = 0xffffffff;
+	vwaddrl_mode[0][page] = vwaddrl_mode[1][page] = 0xffffffff;
+	if (pccache == page) {
+		pccache = 0xffffffff;
+	}
 }
 
 static int cp15_check_permissions(uint32_t ap, int is_write);
@@ -514,7 +539,7 @@ cp15_write(uint32_t opcode, uint32_t val)
 				cp15_tlb_flush_all();
 			} else {
 				/* TLB Purge */
-				cp15_tlb_flush_all();
+				cp15_tlb_purge(val);
 			}
 			if (crm & 1) {
 				resetcodeblocks();
@@ -665,6 +690,7 @@ translateaddress2(uint32_t addr, int rw, int prefetch)
 		case 1: /* Large page (64 KB) */
 			temp = (addr & 0xc000) >> 13;
 			phys_addr = (sld & 0xffff0000) | (addr & 0xffff);
+			tlb_big[addr >> 20] = 1;
 			break;
 		case 2: /* Small page (4 KB) */
 			temp = (addr & 0xc00) >> 9;
@@ -713,6 +739,7 @@ translateaddress2(uint32_t addr, int rw, int prefetch)
 			access_permissions = 3;	/* Manager: unguarded */
 		}
 		phys_addr = (fld & 0xfff00000) | (addr & 0xfffff);
+		tlb_big[addr >> 20] = 1;
 		cp15_tlb_add_entry(addr, phys_addr,
 		    cp15_perm_mask(domain_access, access_permissions));
 		return phys_addr;

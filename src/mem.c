@@ -212,7 +212,18 @@ int mem_is_timer_page(uint32_t addr)
            writemembcache2==0x03200000;
 }
 
+/* Next ring slot to fill, and how many slots can be in use. */
 static int vraddrlpos[2], vwaddrlpos[2];
+int vaddr_used = VADDR_RING_SIZE;
+
+/* Every ring entry has just been cleared: start again from the first slot. */
+void
+mem_vaddr_restart(void)
+{
+	vraddrlpos[0] = vraddrlpos[1] = 0;
+	vwaddrlpos[0] = vwaddrlpos[1] = 0;
+	vaddr_used = 0;
+}
 
 /**
  * Initialise memory (called only once on program startup)
@@ -443,6 +454,9 @@ vradd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 		vraddrls[privileged][pos] = a >> 12;
 		map[a >> 12] = (uintptr_t) v;
 		vraddrphys[privileged][pos] = p;
+		if (pos >= vaddr_used) {
+			vaddr_used = pos + 1;
+		}
 		vraddrlpos[privileged] = (pos + 1) & (VADDR_RING_SIZE - 1);
 	}
 
@@ -482,6 +496,9 @@ vwadd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 		vwaddrls[privileged][pos] = a >> 12;
 		map[a >> 12] = (uintptr_t) v;
 		vwaddrphys[privileged][pos] = p;
+		if (pos >= vaddr_used) {
+			vaddr_used = pos + 1;
+		}
 		vwaddrlpos[privileged] = (pos + 1) & (VADDR_RING_SIZE - 1);
 	}
 }
