@@ -1,0 +1,32 @@
+start slots=0K pc=00000000 frames=0 updates=0 0x0 reads=0 elapsed_cs=2 polls=0 maxgap_cs=0 plots=0 errors=0 p95_cs=0 p99_cs=0 over20ms=0 work_cs=0 draw_cs=0 outside_cs=0 redraws=0 test=input
+run slots=2K pc=00002ce8 frames=0 updates=0 0x0 reads=0 elapsed_cs=7 polls=1 maxgap_cs=4 plots=0 errors=0 p95_cs=4 p99_cs=4 over20ms=1 work_cs=2 draw_cs=0 outside_cs=1 redraws=0
+run slots=5538K pc=fc001914 frames=8 updates=1 640x480 reads=0 elapsed_cs=405 polls=395 maxgap_cs=4 plots=1 errors=0 p95_cs=1 p99_cs=2 over20ms=3 work_cs=4 draw_cs=1 outside_cs=1 redraws=5
+run slots=22284K pc=fc001934 frames=33 updates=1 640x480 reads=0 elapsed_cs=1405 polls=1395 maxgap_cs=4 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=3 work_cs=4 draw_cs=1 outside_cs=1 redraws=15
+run slots=41374K pc=fc001938 frames=62 updates=1 640x480 reads=0 elapsed_cs=2405 polls=2389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=25
+run slots=61650K pc=fc177d98 frames=92 updates=1 640x480 reads=0 elapsed_cs=3405 polls=3389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=35
+run slots=77214K pc=fc177d8c frames=115 updates=1 640x480 reads=0 elapsed_cs=4405 polls=4389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=45
+run slots=92730K pc=fc177d98 frames=139 updates=1 640x480 reads=0 elapsed_cs=5405 polls=5389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=55
+run slots=107980K pc=fc177d8c frames=161 updates=1 640x480 reads=0 elapsed_cs=6405 polls=6389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=65
+run slots=123438K pc=fc177d94 frames=185 updates=1 640x480 reads=0 elapsed_cs=7405 polls=7389 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=75
+run slots=138870K pc=fc177d90 frames=208 updates=1 640x480 reads=0 elapsed_cs=8405 polls=8388 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=85
+run slots=154154K pc=fc177d94 frames=231 updates=1 640x480 reads=0 elapsed_cs=9405 polls=9388 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=95
+run slots=169566K pc=fc177d98 frames=254 updates=1 640x480 reads=0 elapsed_cs=10405 polls=10388 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=4 work_cs=7 draw_cs=1 outside_cs=1 redraws=105
+run slots=184874K pc=fc177d94 frames=277 updates=1 640x480 reads=0 elapsed_cs=11405 polls=11383 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=5 work_cs=7 draw_cs=1 outside_cs=1 redraws=115
+run slots=200244K pc=fc177d98 frames=300 updates=1 640x480 reads=0 elapsed_cs=12405 polls=12383 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=5 work_cs=7 draw_cs=1 outside_cs=1 redraws=125
+run slots=213036K pc=fc177d94 frames=319 updates=1 640x480 reads=0 elapsed_cs=13405 polls=13383 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=5 work_cs=7 draw_cs=1 outside_cs=1 redraws=135
+run slots=224012K pc=fc177d8c frames=336 updates=1 640x480 reads=0 elapsed_cs=14405 polls=14379 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=145
+run slots=239598K pc=fc177d94 frames=359 updates=1 640x480 reads=0 elapsed_cs=15405 polls=15379 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=155
+run slots=254856K pc=fc177d8c frames=382 updates=1 640x480 reads=0 elapsed_cs=16405 polls=16379 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=165
+run slots=282148K pc=fc03dcac frames=423 updates=1 640x480 reads=0 elapsed_cs=17405 polls=17379 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=175
+run slots=319192K pc=fc03dca8 frames=478 updates=1 640x480 reads=0 elapsed_cs=18405 polls=18379 maxgap_cs=7 plots=1 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=185
+run slots=347334K pc=fc045c44 frames=520 updates=5 640x480 reads=0 elapsed_cs=19405 polls=19379 maxgap_cs=7 plots=5 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=199
+run slots=377752K pc=fc016ad8 frames=566 updates=25 640x480 reads=0 elapsed_cs=20405 polls=20377 maxgap_cs=7 plots=25 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=229
+run slots=407290K pc=fc19e630 frames=610 updates=69 640x480 reads=0 elapsed_cs=21405 polls=21377 maxgap_cs=7 plots=69 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=282
+run slots=436896K pc=fc11e170 frames=655 updates=114 640x480 reads=0 elapsed_cs=22405 polls=22377 maxgap_cs=7 plots=114 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=335
+run slots=467364K pc=fc11e170 frames=701 updates=160 640x480 reads=0 elapsed_cs=23405 polls=23377 maxgap_cs=7 plots=159 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=389
+run slots=497780K pc=fc11e174 frames=746 updates=205 640x480 reads=0 elapsed_cs=24405 polls=24377 maxgap_cs=7 plots=205 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=444
+run slots=524546K pc=fc00f42c frames=786 updates=245 640x480 reads=0 elapsed_cs=25405 polls=25377 maxgap_cs=7 plots=245 errors=0 p95_cs=1 p99_cs=1 over20ms=6 work_cs=7 draw_cs=1 outside_cs=1 redraws=494
+run slots=551422K pc=fc0085b0 frames=827 updates=271 640x480 reads=0 elapsed_cs=26405 polls=26370 maxgap_cs=7 plots=271 errors=0 p95_cs=1 p99_cs=1 over20ms=7 work_cs=7 draw_cs=1 outside_cs=1 redraws=529
+run slots=577064K pc=fc03d918 frames=865 updates=279 640x480 reads=0 elapsed_cs=27405 polls=27370 maxgap_cs=7 plots=279 errors=0 p95_cs=1 p99_cs=1 over20ms=7 work_cs=7 draw_cs=1 outside_cs=1 redraws=547
+run slots=603264K pc=fc03cdd0 frames=904 updates=285 640x480 reads=0 elapsed_cs=28405 polls=28369 maxgap_cs=7 plots=285 errors=0 p95_cs=1 p99_cs=1 over20ms=7 work_cs=7 draw_cs=1 outside_cs=1 redraws=563
+end slots=620000K pc=fc03cdb0 frames=930 updates=287 640x480 reads=0 elapsed_cs=29019 polls=28983 maxgap_cs=7 plots=287 errors=0 p95_cs=1 p99_cs=1 over20ms=7 work_cs=7 draw_cs=1 outside_cs=1 redraws=572 hash=0b6cc86f

@@ -1,0 +1,33 @@
+MWC laboratory | Experimental !CoreTest for an isolated Raspberry Pi 4
+
+Keep this directory separate from the standard !CoreTest. This test build
+uses Andrew Youll's UnixLib 5.0.3.14 with an ARM EABI compiler. Its AIF
+launcher expects SharedUnixLibrary 1.16 and ARMEABISupport 1.04 or later
+on the isolated system. It attempts to load them from the existing !System.
+The Check Obey file performs discovery and writes !CoreTest.Discovery. No provider, boot patch or firmware is
+included. The standard !RPCEmu and CoreTest.zip do not need it.
+
+Do not install !Cores on your everyday system for this test. Keep a serial
+log, use disposable media and verify your provider and memory setup before
+starting a worker. Read the CORE.md in NativeRPC-source.zip first.
+
+1. Run MWCProbe with no arguments for command-line discovery. A missing
+   provider must produce SKIP. Start the enclosed !CoreTest for Wimp
+   discovery only. Start MWC must be disabled without a compatible provider.
+2. On an isolated system with an independently verified MWC setup, use
+   MWCProbe -test first. Confirm 100 joined batches with integrity OK.
+   Confirm the executing core using the provider's diagnostics.
+3. In the experimental !CoreTest, click Start MWC once. Move a host window
+   and check progress. Stop early. A batch should finish or cancel, join
+   and verify before the buffers are reused. Repeat. Let one run reach
+   Complete with 100 joined and 25600 KiB checked. Record elapsed time,
+   polls, polls with progress, provider and board details. Then try Quit
+   while busy. It must wait for a safe join before closing the Wimp task.
+4. A zero progress-overlap count leaves concurrency unproven. A fallback,
+   failed join, corruption or stalled shutdown is a failure. Never reset
+   a live worker or free its stack. A provider fault can hang the machine.
+   A successful lab run alone does not qualify the emulator for multicore.
+
+The application and probe sources are in core/ in NativeRPC-source.zip.
+See Copying and UnixLib. The runtime is from
+https://github.com/adyoull/riscos-unixlib/releases/tag/v5.0.3.14

@@ -1,0 +1,90 @@
+ShareFS with native RPCEmu Extended 2.0.0 on a Pi 4
+
+Choose how the guest connects
+
+  To reach the Pi's own shares and other computers, use a helper on a
+  second computer. This leaves the Pi's own ShareFS and Freeway running.
+  The guest uses the helper's address on the LAN. It can also export
+  shares to the Pi and other machines.
+
+  For other LAN machines alone, leave Relay IP blank. This uses the
+  Pi's address directly and needs all three Access UDP ports free on
+  the Pi. A busy port disables ShareFS for that run and leaves NAT on.
+
+Use a trusted private IPv4 subnet only. Access and this relay are
+unencrypted. The link checks addresses and ports but has no password.
+Check existing guest exports before connecting. RPCEmu does not create
+shares. There is no need to enable HostFS writes or share !RPCEmu.
+Do not expose these ports to the Internet.
+
+Using the helper
+
+1. Extract ShareRelay.zip on a second computer on the same LAN. This
+   computer must have UDP 32770, 32771, 49171 and 49280 free. Use Python
+   3.8 or newer. No extra packages are required. On Windows double-click
+   ShareRelay.cmd, or run the following with your actual addresses.
+
+       py -3 ShareRelay.py 192.168.1.50/24 192.168.1.40
+
+   On Linux or macOS use python3 in place of py -3. The FIRST address
+   is the helper's LAN interface. /24 means mask 255.255.255.0. The
+   SECOND address is the Pi host. Leave the helper running. Ctrl+C
+   stops it. If a firewall prompts, use only your trusted private LAN.
+   UDP 49280 carries the link between this computer and the Pi. The
+   other three ports carry Access traffic on the LAN.
+
+2. Open Choices for the guest machine. Choose NAT + ShareFS from
+   the Network menu. Enter the helper IP alone in Relay IP (192.168.1.50
+   in the example). Leave it empty for direct operation. Click Save.
+   If a guest is already running, quit RPCEmu and reopen it. Click Start.
+
+3. In the guest enable Internet, Freeway and ShareFS. Use EtherRPCEm
+   with DHCP and a default route through 100.64.0.1. See Networking
+   in !Help. A DHCP lease alone does not establish a route to LAN peers.
+   The guest keeps its own 100.64.x.x to 100.127.x.x address.
+
+4. Check the window title. ShareFS? awaits the guest driver. ShareFS LAN
+   means direct sockets are open. ShareFS waiting means the helper has
+   yet to respond. ShareFS relay confirms a reply, not a mounted disc.
+   Check the helper address and firewall if the title stays on waiting.
+
+   If automatic detection fails, create a plain text file AccessNet
+   beside this machine's Choices on the host. Use the Pi host's IPv4
+   address and dotted mask on one line, for example
+
+       192.168.1.40 255.255.255.0
+
+   Quit and reopen. Remove AccessNet to restore automatic detection from
+   Inet$EtherIPAddr and Inet$EtherIPMask. Update it if the address changes.
+
+Checking file access
+
+  To open a known share called TestDisc, use Discs in the guest or
+  press F12 and enter
+
+      Filer_OpenDir Share::TestDisc.$
+
+  To test exporting from the guest, first create a disposable Trial
+  directory inside the selected machine's HostFS on the host. Put a
+  text file called ReadMe inside. In the guest use a unique share name
+  and enter these commands one at a time
+
+      Share HostFS::HostFS.$.Trial TestDisc -readonly
+      Shares
+
+  On a different RISC OS computer (or the host Pi with the helper) try
+
+      Type Share::TestDisc.$.ReadMe
+
+  When done, stop the guest export with
+
+      UnShare TestDisc
+
+  Select ordinary NAT or Off, save and restart to disable this feature.
+  This trial handles Access UDP only. It is not an Ethernet bridge.
+  Large unicast messages need ordered fragments. The helper supports
+  payloads up to 65495 bytes. Password-protected shares need testing.
+
+Protocol references
+  https://github.com/andrewtimmins/sharefs-server
+  https://www.riscos.com/support/developers/prm/access.html

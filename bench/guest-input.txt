@@ -1,0 +1,30 @@
+Raw ROM 4194304 bytes
+RPCEmu: Machine reset
+RPCEmu: Machine reset complete
+slots=1000K pc=fc015e84 frames=1 updates=1 640x480 reads=0 hash=b6005dc5 r0=00000000
+slots=25000K pc=fc001918 frames=37 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000000a
+slots=50000K pc=fc001918 frames=75 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000000a
+slots=75000K pc=fc177d94 frames=112 updates=1 640x480 reads=0 hash=b6005dc5 r0=00004869
+slots=100000K pc=fc177d94 frames=150 updates=1 640x480 reads=0 hash=b6005dc5 r0=00003ea5
+slots=125000K pc=fc177d94 frames=187 updates=1 640x480 reads=0 hash=b6005dc5 r0=000034e1
+slots=150000K pc=fc177d94 frames=225 updates=1 640x480 reads=0 hash=b6005dc5 r0=00002b1d
+slots=175000K pc=fc177d94 frames=262 updates=1 640x480 reads=0 hash=b6005dc5 r0=00002159
+slots=200000K pc=fc177d94 frames=300 updates=1 640x480 reads=0 hash=b6005dc5 r0=00001795
+slots=225000K pc=fc177d94 frames=337 updates=1 640x480 reads=0 hash=b6005dc5 r0=00000dd1
+slots=250000K pc=fc177d94 frames=375 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000040d
+slots=275000K pc=fc03dcac frames=412 updates=1 640x480 reads=0 hash=b6005dc5 r0=fc20a68c
+slots=300000K pc=fc03dcc0 frames=450 updates=1 640x480 reads=0 hash=b6005dc5 r0=fc20a68c
+slots=325000K pc=fc017678 frames=487 updates=3 640x480 reads=0 hash=d31fbdbd r0=fa207ce8
+slots=350000K pc=fc10fa48 frames=525 updates=5 640x480 reads=0 hash=d31fbdbd r0=00000000
+slots=375000K pc=fc012548 frames=562 updates=21 640x480 reads=0 hash=dd714e34 r0=00000404
+slots=400000K pc=fc1156a4 frames=600 updates=59 640x480 reads=0 hash=dd714e34 r0=00000010
+slots=425000K pc=fc11e198 frames=637 updates=96 640x480 reads=0 hash=98a6a311 r0=00000347
+slots=450000K pc=fc19e998 frames=675 updates=134 640x480 reads=0 hash=98a6a311 r0=ffffffff
+slots=475000K pc=fc11e170 frames=712 updates=171 640x480 reads=0 hash=a7a72a9c r0=00000441
+slots=500000K pc=fc11e16c frames=750 updates=209 640x480 reads=0 hash=a7a72a9c r0=000004be
+slots=525000K pc=fc11e198 frames=787 updates=246 640x480 reads=0 hash=3b35d63c r0=0000053b
+slots=550000K pc=fc19e9a0 frames=825 updates=271 640x480 reads=0 hash=7f58f804 r0=00000000
+slots=575000K pc=fc03cdd8 frames=862 updates=278 640x480 reads=0 hash=099e154f r0=00000000
+slots=600000K pc=fc19e988 frames=900 updates=285 640x480 reads=0 hash=0b6cc86f r0=00000000
+slots=620000K pc=fc03cdb0 frames=930 updates=287 640x480 reads=0 hash=0b6cc86f r0=00000000
+CPU clock ticks 24605266 at 1000000/s, frame allocations 1

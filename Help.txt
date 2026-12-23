@@ -1,0 +1,305 @@
+!RPCEmu Extended 2.0.0 - native Pi 4 interpreter trial
+
+Use a trusted Risc PC ROM you are entitled to use. No ROM is included.
+The first tested guest is the 4 MB RISC OS 5.30 Risc PC ROM. Use a
+32 bpp host desktop.
+
+Speed
+
+Timed targets 20 million instruction slots per second. Unlimited runs
+as fast as the desktop allows. Timed + idle lets a guest using
+Portable_Idle wait for an interrupt while devices keep ticking.
+Native trial is experimental. It translates selected 26-bit and
+32-bit arithmetic loops, single and multiple register transfers and
+counted copies on the Pi 4. Other instructions run through the interpreter
+at Unlimited speed. NEON graphics can be enabled separately.
+Use copies of disc images and leave HostFS writes off for trials.
+Return to Timed to disable translation. Save records the speed.
+
+Choices and the iconbar
+
+Click a value or its arrow to open a menu. A tick marks the current
+setting. ROM and HDD Image accept a path or a dropped file. The
+optional ADFS image is writable by default, including in older setups.
+Tick Read only to protect an image. Return starts the guest. Save stores
+the current machine without starting it.
+Cancel, Escape and the close icon discard changes since opening Choices
+or the last Save. A machine folder created with New stays on disc.
+Choose Info on the iconbar menu for credits and the release number.
+Help... opens this file. Use Quit on that menu to exit RPCEmu.
+
+Machines
+
+Use the Machine menu to choose a setup. Default uses the application folder.
+Choose New... from the Machine menu to enable Name. Type a name such as
+RO402 using up to 10 letters, digits, hyphens or underscores. Drop the
+ROM onto the ROM field and set RAM, VRAM and any disc. Tick HostFS writes beside the HostFS path if this guest may change and delete files.
+Click New to create the machine, then Save and Start. Save and Start can
+also create the machine directly. Only Save remembers your settings.
+Save before switching. The last saved machine is selected on relaunch.
+Once started, quit the application and reopen to switch machines.
+Stop only suspends the current machine.
+
+Shift-double-click !RPCEmu on the host. For RO402, open Machines.RO402.
+Its Choices stores the ROM and disc paths. You can keep the ROM anywhere
+or put it here as ROM. The machine's own HostFS directory is its private
+drive. Its Modules directory contains optional podule modules. A new
+machine's HostFS starts read-only unless you tick HostFS writes. It never
+inherits another machine's files or write access.
+
+CMOS is a 256-byte file in the same directory. It saves automatically.
+With RPCEmu closed, back up CMOS and move it aside to start with defaults.
+MachLock is used while the guest runs. Its presence alone is harmless.
+If a save was interrupted, back up CMOS, CMOSOld and CMOSNew before
+restoring a complete 256-byte copy as CMOS. Keep one copy of each
+application series open at a time.
+
+Guest RAM
+
+In Choices, use the RAM menu to choose from 16, 32, 64, 128 and
+256 MB. Click Save, then Start. To change the RAM of a running guest,
+save the choice, quit !RPCEmu and reopen it. Each machine remembers
+its own RAM size. New machines still default to 32 MB.
+
+RPCEmu allocates the selected RAM and VRAM when the machine starts.
+It reuses the memory on guest reset and releases it on normal exit.
+If memory is short, close other applications or choose less RAM or
+VRAM. Guest ROM support can vary.
+
+Networking
+
+Before Start, choose NAT from the Network menu, then click Save.
+If already running, save, quit and reopen the application. Older
+Choices files and new machines start with networking off. NAT? in the
+title means the driver has yet to register. NAT confirms EtherRPCEm
+has registered. Leave EtherRPCEm out of the Modules list.
+
+For a quick check on a RISC OS 5.30 guest, press F12 in the guest and
+enter these two commands, one at a time, without a leading star.
+
+    DHCPExecute -e -b -w -p rpcem0
+    Show Inet$*
+
+Look for EtherType rpcem0 and EtherIPAddr matching the NAT button.
+The mask is 255.192.0.0, gateway 100.64.0.1 and resolver 100.64.0.2.
+A bare 5.30 ROM can do this test. A lease confirms the local link.
+Press Return on an empty line to leave the prompt.
+
+For regular use, enable Internet in the guest's !Boot configuration
+and choose EtherRPCEm with DHCP. Older guests may need updated network
+modules. If setting up manually with !Internet loaded and no default
+route after DHCP, enter the following command in the guest.
+
+    /Inet:bin.route -e add default 100.64.0.1
+
+The Pi needs working IPv4 and a valid IPv4 server in Inet$Resolvers.
+Try a known HTTP service by address, then by name. External ping is
+unsupported. Only gateway ping is implemented.
+
+Use NAT for trusted guests. Outbound TCP and UDP can reach the LAN
+and host loopback services via 100.64.0.1. The virtual network reserves
+100.64.0.0/10. No bridging, incoming port forwarding, IPv6, multicast,
+general IP fragmentation or IP options. The host needs no extra module.
+
+For Acorn Access, select NAT + ShareFS. Direct operation needs the three
+Access ports free on the Pi. To keep the Pi's own shares available, run
+ShareRelay on another computer and enter its address in Relay IP. Use a
+trusted private LAN only. See ShareFS inside !RPCEmu for setup.
+AccessNet can override the Pi address and mask for one machine.
+
+Upgrading an existing application
+
+Quit before copying !Run, RunImage, Probe, !Help, ShareFS and Licences together.
+Rename the old Share folder to HostFS in place. If both folders exist,
+keep both and copy only the files you want into HostFS. Keep AllowWrite,
+ROM, Modules, Choices, Shared and any existing Machines folder. Keep
+the 0.9.5 and Extended applications separate.
+
+1. Double-click !RPCEmu. Drop the ROM on the ROM field, or place it in
+   !RPCEmu as ROM. Raw or Squash images must expand to 2, 4, 6 or 8 MB.
+   You can drop the compressed Select5i2 file directly on the ROM field.
+2. Optionally drop a raw disc image onto HDD Image. Use whole
+   512-byte sectors, at least 4 KiB and less than 2 GiB. Use a backup
+   copy for testing. The guest writes directly to the selected file.
+   For a protected image tick Read only before Start. Save remembers
+   this setting per machine. HostFS writes applies only to HostFS.
+   Quit before opening the image elsewhere. Use one image per running
+   guest and keep it outside folders shared with the guest.
+3. Choose 2 MB (default) or 8 MB from the VRAM menu.
+   Select 8 MB for larger full-colour modes with RISC OS 5.30. Some
+   older ROMs can only use 2 MB. For RISC OS 4.02 (CRC32 A761D9A3),
+   choosing 8 MB corrects the VRAM detection in memory during startup.
+   Choose 2 MB to disable this fix. The ROM file stays unchanged.
+   Save stores Choices inside this application. If you have already
+   started the guest, save, quit the application and reopen it.
+4. Select Start. The initial black screen can last several minutes on
+   the interpreter. The title shows approximate millions of instruction
+   slots per second. The monitor shows the output of the guest VIDC20.
+   With 3.71 or 4.02, type Desktop at the * prompt and press Return.
+   With 4.39 Adjust, press X for the desktop at the boot menu.
+   With Select 5i2 (6.16) and no disc, press Space to dismiss the boot
+   disc error, then X at the boot menu. The desktop runs without !Boot.
+5. Click in the display to capture the mouse. The first click stays on
+   the host. Keep moving to reach the far edge of the guest even in a
+   small window. Ctrl+End releases input. See ScreenExt below.
+   Alt+Enter also releases capture in this Extended build.
+   Pointer offers Capture - hide host, Off and Capture - show host.
+   Save remembers the setting. Switching tasks also releases capture.
+   The three mouse buttons are Select, Menu and Adjust.
+   Window defaults to 1:1 pixels. Guest mode changes resize the window.
+   Release capture to use the scroll bars if a mode exceeds the desktop.
+   Select Window to switch to Fit window, which scales the image inside
+   a resizable window. Select Save to remember it, then Start to apply.
+   With the guest focused, press Alt+F to toggle full screen. Release
+   F before pressing it again. The image fits the display. Returning
+   restores your Window setting. Mouse capture stays on if already in use.
+6. Menu on the iconbar opens the controls. Stop suspends and hides the
+   current session. Start resumes it. Reset restarts the guest. Quit ends
+   the whole task. The monitor is borderless in full screen and does not
+   change the physical screen mode.
+
+ScreenExt on a Pi 4
+
+1. Extend the desktop with !ScreenExt. For a clear second screen choose
+   Primary screen for the ScreenExt iconbar. Either Left or Right works.
+2. In RPCEmu Choices leave Full screen at HDMI1 (auto). Click Start,
+   click in the guest and press Alt+F. The guest fills the second screen
+   with its aspect ratio preserved. HDMI0 stays available to the host.
+3. Press Ctrl+End or Alt+Enter to release input. On HDMI1 the guest
+   stays full screen. Click it to capture again. Press Alt+F while
+   focused to return to the window, or choose Window on the iconbar menu.
+
+The Full screen menu in Choices offers HDMI1 (auto), HDMI0 and
+Desktop. Save remembers the choice for that machine. Desktop uses both
+screens as one wide surface. With one display the selector is shaded.
+Alt+F still uses that display. On HDMI0, Desktop and single displays, releasing input also
+returns to a window. RPCEmu uses ScreenExt's existing desktop. It does
+not install or start ScreenExt or alter its configuration.
+
+Shared software
+
+Shift-double-click !RPCEmu on the host. Put common applications in
+the Shared folder at the top level. By default this appears as a
+second disc on the guest iconbar. Open Shared and double-click an
+application, or press F12 in the guest and type
+
+  Cat HostFS::Shared.$
+
+The same software is available to every machine in this !RPCEmu.
+Shared Drive is ticked by default in Choices. Any machine can change
+or delete shared files. For read-only access, untick Shared Drive
+for that machine and click Save before starting it. This hides the
+Shared icon. You can still read files using HostFS::Shared.$.
+Tick the box and Save again to restore the icon and write access.
+This setting uses a SharedRO flag beside the machine's Choices.
+HostFS writes controls only the private drive.
+Keep writable application preferences and !Boot private to each
+machine. Avoid modifying the same files from two desktops at once.
+HostFS::Shared.$ works without networking or ShareFS.
+
+HostFS and early guest modules
+
+Shift double-click !RPCEmu. Open the selected machine's HostFS. In the guest, click
+the HostFS icon or press F12 and type the following commands.
+
+  Cat HostFS::HostFS.$
+  Type HostFS::HostFS.$.Welcome
+
+The title shows HostFS RO, HostFS RW or HostFS off. HostFS maps the selected
+machine's private folder. Shared has its own RO or RW indicator.
+Tick HostFS writes to allow changes and deletion. Keep backups.
+Before boot, tick or untick the box and click Save or Start. The box is
+grey while the guest runs. Quit and reopen RPCEmu to change access.
+The flag is AllowWrite beside this machine's HostFS folder. Unticking
+removes an empty flag or preserves a non-empty one as WriteOff. Move
+any earlier WriteOff aside first. Transfers are synchronous, up to
+32 MB per call.
+
+HostFS preserves native filenames such as 41[Lat1], 42[646IRV] and
+Data/zip, including hard spaces and accented letters. Use / for a full
+stop. Host path variables, control characters and ordinary spaces are
+excluded. The guest resolves wildcards against the directory listing.
+If SparkFS recognises a ZIP on the host, HostFS presents the archive
+itself with its filetype intact. The guest can use its own SparkFS.
+Close an archive on the host before updating it in the guest.
+
+If NetSurf reports an error translating menus, check the guest's
+Unicode resource first. Try Cat Unicode:Encodings.ISO2022.G96 at F12
+and look for 41[Lat1]. If you installed !Unicode through a previous
+HostFS build, compare it with the original archive for missing files.
+
+HostFS and HostFSFiler are built into the emulated expansion card.
+To add trusted guest modules, copy ordinary unpacked RISC OS modules
+into Modules and edit Modules.Order as plain text. Put one leaf name
+per line, using letters, digits, !, _ or -. Lines beginning with # are
+comments. There are 16 slots total and 4 MB including card overhead.
+A malformed entry may prevent startup. Clear the list to recover.
+Quit and relaunch to rebuild the podule. Reset reuses the same image.
+The card is prepared before the guest ROM is read. RISC OS discovers
+and initialises modules during startup. The ROM and host stay unchanged.
+
+HostTest uses the ROM in !RPCEmu, runs Cat and Type in the guest and
+appends counts to BenchData. With the supplied HostFS and a 5.30 guest,
+look for registered=1, bytes=61 and fserrors=0 on the end line.
+Bench and BenchBands omit the support card for baseline comparisons.
+
+Tuning and Frame skip
+
+Tuning sets how long the emulator works before returning to the
+desktop. Balanced is the default. Desktop friendly returns sooner.
+Maximum takes longer turns, especially full screen. Adaptive adjusts
+to desktop delays. The Speed setting still determines the guest limit.
+Frame skip defaults to Off. Adaptive, Every second and Every third
+reduce host plots. They preserve guest video timing and input checks.
+
+Multicore
+
+Leave Use multicore unticked for the standard single-core emulator.
+With Andrew Youll's MWC 1.18 or later loaded, tick Use multicore
+before Start to run the guest on one worker. Save keeps the choice
+for this machine. NEON graphics and Speed are independent settings.
+
+The window title shows MWC core and its number, or Core 0 if a worker
+was requested but unavailable. A saved tick works on either system.
+Quit and reopen the emulator to change this setting. If a running
+worker faults, the guest closes to avoid replaying disc operations.
+Never run MWC alongside another multicore module.
+
+Tick Use NEON for accelerated 32 bpp display copies on a Pi 4.
+Save remembers the tick per machine. Start works without saving.
+The tick also works while running. Cancel restores your last choice.
+You can use it with any Speed setting, including Native trial.
+RunNEON remains an optional shortcut. It uses the same application.
+
+CPU and graphics comparison
+
+Quit other copies and double-click BenchBoth in !RPCEmu. No ROM needed.
+Watch Standard, Native, NEON and Both run the same CPU and graphics
+workload. The window closes automatically. Open BothData for results.
+Use only runs ending with end status=PASS. Each elapsed_cs is in
+hundredths of a second. A throughput_percent of 120 means Both was
+20 percent faster than Standard on this synthetic workload.
+
+Pi 4 measurement
+Place a copy of your own raw Risc PC ROM in this folder named ROM. With
+the emulator closed, run Bench inside !RPCEmu for a repeatable 540 million
+slot trial. It ignores Choices and uses no disc. Bench and BenchBands
+use partial redraws. BenchJIT also enables the experimental translator.
+All append to BenchData and quit. Record the
+board, clock and screen mode, the time to the iconbar and the final end
+line. Logs without a matching end line are incomplete.
+
+BenchCPU and CPUJIT use a copy of ROM in memory for a synthetic CPU
+loop. They append to CPUData and do not change the ROM file. A full
+run ends at 540000K slots with result=108000000. CPUJIT should also
+report native greater than zero. Compare core_cs separately from
+wait_cs. These durations are in hundredths of a second.
+
+Sound is disabled. Single-core operation requires no extra module or
+special firmware.
+New machines start with disc boot off. Normal sessions save CMOS.
+Benchmarks use temporary settings. Type Desktop at the star prompt
+if needed.
+
+Based on Andrew Timmins' RPCEmu Extended v2.0.0 and the native 0.9.5
+port. See the Licences folder and the matching source archive.

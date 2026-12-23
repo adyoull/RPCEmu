@@ -1,0 +1,42 @@
+RPCEmu MWC trial for Raspberry Pi 4
+
+This is a standalone measurement tool based on RPCEmu 2.0.0.71.
+It never starts MWC, installs modules, or modifies your RPCEmu settings.
+No extra installation is required. Only the optional worker uses MWC
+1.18 or later. Keep your standard RISC OS ROM. To force core 0, open
+!RPCTrial with Shift and double-click Single (CPU tests) or Control
+(ROM test). Neither checks for MWC, even when it is loaded.
+Never run two different multicore providers together.
+
+Extract !RPCTrial to a writable directory. Double-click to run three pairs
+of 120-million-slot CPU tests with and without a 640 by 480 NEON scanout.
+These are synthetic tests. There is no window or live guest interaction.
+Allow about 15 seconds. Look inside !RPCTrial for BootData after it finishes.
+The final line should say END PASS. Keep the log closed while it runs.
+
+For the optional RISC OS 4.02 test, put a COPY of a working raw 4 MB
+Risc PC 4.02 ROM inside !RPCTrial as ROM402. Run Control and then Worker
+from inside the application, one at a time. Wait for the task to exit
+between runs. Both runs execute 410 million guest slots including the
+initial boot and a scripted Desktop command. This uses blank CMOS and
+a fixed clock. No hard disc, network, HostFS, mouse or host keyboard is
+connected to the guest. Each run saves a raw 640 by 480 RGBX frame in
+Main or WorkerPic, replacing that test output. Do not store other files there.
+
+Worker uses Wimp_PollIdle while the worker runs. PollFast is an optional
+diagnostic that uses continuous Wimp_Poll instead, also writing WorkerPic.
+It uses more core 0 time and was the first experimental worker mode.
+
+BootData is cumulative. aux=0 runs on core 0. aux=1 runs on one worker.
+cs is elapsed time in centiseconds. ticks gives core 1, 2 and 3 counters.
+requested=1 means a worker was requested. If MWC is absent, incompatible
+or cannot create a thread, the test continues on core 0 with aux=0.
+Worker and PollFast still save WorkerPic in this case. A fault after
+starting a worker stops the test. Never compare an incomplete run or
+count a fallback as multicore performance.
+CPU throughput on the short loop is not a machine clock speed.
+
+The matching source builds with the RISC OS GCCSDK and Python 3.
+Use make build/pi4/CoreBench,ff8 and then python3 package_trial.py.
+Run python3 core/check_mwc.py BootData against a completed log.
+The interactive !RPCEmu app has its own optional Use multicore tick box.

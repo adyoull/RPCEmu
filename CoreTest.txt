@@ -1,0 +1,17 @@
+!CoreTest | Discovery and queue diagnostics, checkpoint 0.02
+
+Double-click !CoreTest on RISC OS 5. It reads a provider count via
+CoreManager_Enumerate or MWC_Info, if available. Neither is required.
+Select Start local and watch the counters. Stop ends execution after
+the current batch of 64 replies, including a STOP acknowledgement.
+Start again to clear the counters, or Quit to close the task.
+
+This release runs the producer and consumer on the primary core.
+A pass does not establish secondary-core progress or cache coherence.
+For a bounded diagnostic run the RunImage with argument -test.
+Expected result is 100 cycles and 6400 replies. FAILED is a test failure.
+
+CoreManager is optional. It is a development module and is NOT loaded
+by !Run. Do not load on a live system. It uses an unregistered test
+chunk &5FF40 through &5FF7F. See the developer notes for collision
+checking, the interface and the isolated emulator tests.

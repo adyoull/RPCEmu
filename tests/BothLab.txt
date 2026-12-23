@@ -1,0 +1,6 @@
+start build=2.0.0.51 test=BenchBoth slots=60000000 frames=60 mode=640x480x32
+phase mode=Standard status=PASS elapsed_cs=989 work_cs=928 wait_cs=3 paint_cs=6 frames=60 native_slots=0 neon_pixels=0 neon_copies=0 result=12000000 hash=2d51b3c5 errors=0
+phase mode=Native status=PASS elapsed_cs=550 work_cs=504 wait_cs=0 paint_cs=1 frames=60 native_slots=58499845 neon_pixels=0 neon_copies=0 result=12000000 hash=2d51b3c5 errors=0
+phase mode=NEON status=PASS elapsed_cs=654 work_cs=595 wait_cs=10 paint_cs=11 frames=60 native_slots=0 neon_pixels=18432000 neon_copies=43200 result=12000000 hash=2d51b3c5 errors=0
+phase mode=Both status=PASS elapsed_cs=352 work_cs=309 wait_cs=0 paint_cs=3 frames=60 native_slots=58500000 neon_pixels=18432000 neon_copies=43200 result=12000000 hash=2d51b3c5 errors=0
+end status=PASS standard_cs=989 both_cs=352 throughput_percent=281

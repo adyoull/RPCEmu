@@ -1,0 +1,38 @@
+Raw ROM 4194304 bytes
+RPCEmu: Machine reset
+IDE: drive 0: spt 63, hpc 16, offset 0 sectors
+IDE read-only, 528482304 bytes
+RPCEmu: Machine reset complete
+slots=1000K pc=fc015e84 frames=1 updates=1 640x480 reads=0 hash=b6005dc5 r0=00000000
+slots=25000K pc=fc001918 frames=37 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000000a
+slots=50000K pc=fc001918 frames=75 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000000a
+slots=75000K pc=fc177d94 frames=112 updates=1 640x480 reads=0 hash=b6005dc5 r0=00004869
+slots=100000K pc=fc177d94 frames=150 updates=1 640x480 reads=0 hash=b6005dc5 r0=00003ea5
+slots=125000K pc=fc177d94 frames=187 updates=1 640x480 reads=0 hash=b6005dc5 r0=000034e1
+slots=150000K pc=fc177d94 frames=225 updates=1 640x480 reads=0 hash=b6005dc5 r0=00002b1d
+slots=175000K pc=fc177d94 frames=262 updates=1 640x480 reads=0 hash=b6005dc5 r0=00002159
+slots=200000K pc=fc177d94 frames=300 updates=1 640x480 reads=0 hash=b6005dc5 r0=00001795
+slots=225000K pc=fc177d94 frames=337 updates=1 640x480 reads=0 hash=b6005dc5 r0=00000dd1
+slots=250000K pc=fc177d94 frames=375 updates=1 640x480 reads=0 hash=b6005dc5 r0=0000040d
+slots=275000K pc=fc03dcac frames=412 updates=1 640x480 reads=0 hash=b6005dc5 r0=fc20a68c
+slots=300000K pc=fc03dcc0 frames=450 updates=1 640x480 reads=0 hash=b6005dc5 r0=fc20a68c
+slots=325000K pc=fc10fb98 frames=487 updates=3 640x480 reads=0 hash=d31fbdbd r0=00000000
+slots=350000K pc=fc2df978 frames=525 updates=5 640x480 reads=0 hash=d31fbdbd r0=ffffffff
+slots=375000K pc=fc04ee5c frames=562 updates=19 640x480 reads=0 hash=dd714e34 r0=00000000
+slots=400000K pc=fc0084e0 frames=600 updates=57 640x480 reads=73 hash=dd714e34 r0=20002824
+slots=425000K pc=fc11ef6c frames=637 updates=94 640x480 reads=73 hash=b68c18da r0=00000280
+slots=450000K pc=fc11e19c frames=675 updates=132 640x480 reads=73 hash=b68c18da r0=000003c4
+slots=475000K pc=fc11e260 frames=712 updates=169 640x480 reads=73 hash=bc63d5cb r0=00000001
+slots=500000K pc=fc11e17c frames=750 updates=207 640x480 reads=73 hash=bc63d5cb r0=000004be
+slots=525000K pc=fc11e174 frames=787 updates=244 640x480 reads=73 hash=3a86bdeb r0=0000053b
+slots=550000K pc=fc03d870 frames=825 updates=269 640x480 reads=73 hash=d97b2783 r0=00000000
+slots=575000K pc=fc19e970 frames=862 updates=276 640x480 reads=73 hash=337be5d0 r0=00000000
+slots=600000K pc=fc03d828 frames=900 updates=283 640x480 reads=73 hash=bc8248f0 r0=00000000
+slots=625000K pc=fc03da4c frames=937 updates=285 640x480 reads=73 hash=bc8248f0 r0=00000000
+slots=650000K pc=fc03cfb0 frames=975 updates=291 640x480 reads=73 hash=c38182f0 r0=00000000
+slots=675000K pc=fc03cdcc frames=1012 updates=299 640x480 reads=73 hash=e8d5c444 r0=00000000
+slots=700000K pc=fc03cdd4 frames=1050 updates=306 640x480 reads=77 hash=079335ea r0=00000000
+slots=725000K pc=fc03d824 frames=1087 updates=309 640x480 reads=77 hash=405eeee2 r0=00000000
+slots=750000K pc=fc0085a4 frames=1125 updates=311 640x480 reads=77 hash=405eeee2 r0=00000000
+slots=760000K pc=fc03d90c frames=1140 updates=312 640x480 reads=77 hash=079335ea r0=00000000
+CPU clock ticks 30165025 at 1000000/s, frame allocations 1

@@ -1,0 +1,35 @@
+RPCEmu for RISC OS
+==================
+
+The native port is based on Andrew Timmins' RPCEmu Extended.
+RPCEmu authors include S. Walker, P. Howkins, M. Howkins
+and Andy Timmins. RISC OS port by RISCOSbits.
+
+Copying      GNU General Public License, version 2, for RPCEmu.
+             See the individual source files for their terms.
+NetLicence   EtherRPCEm, SLiRP and the network component notices.
+UnixLib      UnixLib copyright, licence terms and included notices.
+GCCGPL3      GNU General Public License, version 3, for GCC runtime
+             components covered by the accompanying exception.
+GCCExcept    GCC Runtime Library Exception.
+
+The corresponding source archive for this release is supplied
+separately as RPCEmu-source.zip. It includes the build scripts,
+guest module sources, tests and original source notices.
+
+Notices from RPCEmu sources
+---------------------------
+
+Copyright (C) 2005-2010 Sarah Walker
+Copyright (C) 2005-2010 RPCEmu contributors
+Original HostFS copyright (C) 2005-2010 Matthew Howkins.
+Copyright (C) 2021 RiscOS Cloverleaf
+Copyright (C) 2024-2025 Andy Timmins
+Copyright (C) 2025 Andy Timmins
+Copyright (C) 2025 Nick Brown
+Copyright (C) 2025-2026 Andy Timmins
+Copyright (C) 2026 Andy Timmins
+
+This program comes without any warranty. See Copying and the
+component notices for the full terms. Guest ROMs and disc images
+are supplied by the user.

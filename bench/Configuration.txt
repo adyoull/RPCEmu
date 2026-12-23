@@ -1,0 +1,12 @@
+model=0 ram=16 slots=540000K pc=fc00f444 frames=810 updates=269 640x480 reads=0 hash=a7a72a9c r0=ffffffff
+model=0 ram=32 slots=540000K pc=fc11e16c frames=810 updates=269 640x480 reads=0 hash=a7a72a9c r0=00000586
+model=0 ram=64 slots=540000K pc=fc00f42c frames=810 updates=266 640x480 reads=0 hash=a7a72a9c r0=00000000
+model=0 ram=128 slots=540000K pc=fc11e16c frames=810 updates=263 640x480 reads=0 hash=a7a72a9c r0=00000581
+model=1 ram=16 slots=540000K pc=fc11c8e0 frames=810 updates=269 640x480 reads=0 hash=a7a72a9c r0=00000001
+model=1 ram=32 slots=540000K pc=fc11e164 frames=810 updates=269 640x480 reads=0 hash=a7a72a9c r0=00000586
+model=1 ram=64 slots=540000K pc=fc03d950 frames=810 updates=266 640x480 reads=0 hash=a7a72a9c r0=00000000
+model=1 ram=128 slots=540000K pc=fc11e164 frames=810 updates=263 640x480 reads=0 hash=a7a72a9c r0=00000581
+model=2 ram=16 slots=540000K pc=fc11e180 frames=810 updates=270 640x480 reads=0 hash=a7a72a9c r0=00000587
+model=2 ram=32 slots=540000K pc=fc11e240 frames=810 updates=269 640x480 reads=0 hash=a7a72a9c r0=ffffffff
+model=2 ram=64 slots=540000K pc=fc11e178 frames=810 updates=265 640x480 reads=0 hash=a7a72a9c r0=00000585
+model=2 ram=128 slots=540000K pc=fc11e174 frames=810 updates=261 640x480 reads=0 hash=a7a72a9c r0=00000582

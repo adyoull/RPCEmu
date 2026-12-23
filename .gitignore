@@ -1,0 +1,11 @@
+/build/
+__pycache__/
+*.pyc
+/ROM*
+/roms/
+/Machines/
+/HostFS/
+/Shared/
+*.hdf
+*.img
+*.zip

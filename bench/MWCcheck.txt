@@ -1,0 +1,2 @@
+No compatible MWC provider. Worker disabled.
+Wimp initialised. No launch requested.

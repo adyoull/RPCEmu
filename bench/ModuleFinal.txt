@@ -1,0 +1,2 @@
+Module registered, eight entry checks passed
+Removal and free SWI chunk confirmed
