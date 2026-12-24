@@ -7,18 +7,43 @@ typedef struct { uint32_t *dst; const uint8_t *src; unsigned n; } ScanSpan;
 static ScanSpan spans[1024];
 static unsigned span_count,span_pixels,span_limit,span_pending,split_at;
 unsigned split_frames;
+/* Spans begin on a 16-byte DMA boundary, so whole words can be read. With
+ * -mno-unaligned-access a memcpy here would become four byte loads. */
 static inline void convert_span(uint32_t *dst,const uint8_t *src,unsigned n){
     if(thr.bpp==3){
-        for(unsigned x=0;x<n;x++)dst[x]=thr.palette[src[x]];
+        const uint32_t *in=(const uint32_t *)src,*pal=thr.palette;
+        for(uint32_t *end=dst+n;dst<end;dst+=4){
+            uint32_t v=*in++;
+            dst[0]=pal[v&255];dst[1]=pal[v>>8&255];
+            dst[2]=pal[v>>16&255];dst[3]=pal[v>>24];
+        }
+    }else if(thr.bpp==2){
+        /* The caller rounds these to whole DMA words, 32 pixels. */
+        const uint32_t *in=(const uint32_t *)src,*pal=thr.palette;
+        for(uint32_t *end=dst+n;dst<end;dst+=8){
+            uint32_t v=*in++;
+            dst[0]=pal[v&15];dst[1]=pal[v>>4&15];
+            dst[2]=pal[v>>8&15];dst[3]=pal[v>>12&15];
+            dst[4]=pal[v>>16&15];dst[5]=pal[v>>20&15];
+            dst[6]=pal[v>>24&15];dst[7]=pal[v>>28];
+        }
+    }else if(thr.bpp==4){
+        /* VIDC20 format: xBBB BBGG GGGR RRRR. Eight pixels at a time. */
+#ifdef RPCEMU_NEON_SWITCH
+        if(neon_on && deep_ready){vidc_neon_deep(dst,src,n,deep_table[0]);return;}
+#endif
+        const uint32_t *in=(const uint32_t *)src;
+        for(uint32_t *end=dst+n;dst<end;dst+=2){
+            uint32_t v=*in++;
+            dst[0]=thr.pal[v&255].r|thr.pal[v>>4&255].g|thr.pal[v>>8&255].b;
+            dst[1]=thr.pal[v>>16&255].r|thr.pal[v>>20&255].g|thr.pal[v>>24].b;
+        }
     }else{
 #ifdef RPCEMU_NEON_SWITCH
         if(neon_on && n>=4 && !(n&3)){vidc_neon_copy(dst,src,n);return;}
 #endif
-        for(unsigned x=0;x<n;x++){
-            uint32_t v;
-            memcpy(&v,src+4*x,4);
-            dst[x]=v&0xffffffu;
-        }
+        const uint32_t *in=(const uint32_t *)src;
+        for(unsigned x=0;x<n;x++)dst[x]=in[x]&0xffffffu;
     }
 }
 static void convert_batch(void){
@@ -36,7 +61,7 @@ static void span_begin(void){
 }
 static inline void span_copy(uint32_t *dst,const uint8_t *src,unsigned n){
 #ifdef RPCEMU_NEON_SWITCH
-    if(thr.bpp!=3 && neon_on && n>=4 && !(n&3)){
+    if(neon_on && n>=4 && !(n&3) && (thr.bpp==6 || (thr.bpp==4 && deep_ready))){
         vidc_neon_runs++;vidc_neon_pixels+=n;
     }
 #endif

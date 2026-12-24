@@ -90,6 +90,64 @@ static void test_scanout(unsigned mb) {
     printf("Scanout OK %ux%u 32bpp\n",x,y);
 }
 
+/* Every pixel of a random picture in 4, 8, 16 and 32 bpp, with and without
+ * vector code, against the palette rules applied one pixel at a time. */
+static void test_depths(void) {
+    static const int kinds[]={2,3,4,6};
+    enum { X=640,Y=480 };
+    uint32_t base=0x02000000,pal[256];
+    int vectors=vidc_using_neon();
+    writevidc20(0x83000000);writevidc20(0x84000000|X);
+    writevidc20(0x93000000);writevidc20(0x94000000|Y);
+    iomd.vidinit=iomd.vidstart=base;
+    iomd.vidend=base+2*1048576-2048;
+    iomd.vidcr=0x20;
+    uint32_t seed=1;
+    for(uint32_t i=0;i<X*Y;i++){
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        mem_write32(base+4*i,seed);
+    }
+    for(unsigned k=0;k<4;k++)for(int kind=0;kind<4;kind++){
+        writevidc20(0xe0000000|kinds[k]<<5);
+        writevidc20(0x10000000);
+        /* Straight, 5 bits expanded to 8, a gamma that still depends on
+         * those 5 bits, and one with no pattern at all. */
+        for(unsigned i=0;i<256;i++){
+            unsigned r=i&31,g=i>>1&31,b=i>>2&31;
+            uint32_t v=i*0x010101u;
+            if(kind==1)v=(r<<3|r>>2)|(g<<3|g>>2)<<8|(b<<3|b>>2)<<16;
+            if(kind==2)v=(r*r/4)|(255-g*7)<<8|(b*37&255)<<16;
+            if(kind==3){seed=seed*1103515245u+12345u;v=seed>>8;}
+            writevidc20(v);
+            pal[i]=v;
+        }
+        for(int pass=0;pass<=vectors;pass++){
+            if(vectors)vidc_set_neon(pass);
+            unsigned before=vidc_neon_runs;
+            resetbuffer();drawscr();
+            if(!frame || width!=X || height!=Y)fatal("Depth %d size %dx%d",kinds[k],width,height);
+            for(uint32_t i=0;i<X*Y;i++){
+                uint32_t want;
+                if(kinds[k]==2)want=pal[mem_phys_read32(base+(i>>3)*4)>>(i&7)*4&15];
+                else if(kinds[k]==3)want=pal[mem_phys_read32(base+(i>>2)*4)>>(i&3)*8&255];
+                else if(kinds[k]==4){
+                    unsigned v=mem_phys_read32(base+(i>>1)*4)>>(i&1)*16&0xffff;
+                    want=(pal[v&255]&0xff)|(pal[v>>4&255]&0xff00)|(pal[v>>8]&0xff0000);
+                }else{
+                    uint32_t v=mem_phys_read32(base+i*4);
+                    want=(pal[v&255]&0xff)|(pal[v>>8&255]&0xff00)|(pal[v>>16&255]&0xff0000);
+                }
+                if(frame->pixels[i]!=want)
+                    fatal("Depth %d palette %d vectors %d pixel %u is %06x, not %06x",kinds[k],kind,pass,
+                          (unsigned)i,(unsigned)frame->pixels[i],(unsigned)want);
+            }
+            int expect=pass && ((kinds[k]==4 && kind && kind<3) || (kinds[k]==6 && !kind));
+            if((vidc_neon_runs!=before)!=expect)fatal("Depth %d palette %d vectors %d",kinds[k],kind,pass);
+        }
+    }
+    printf("PASS 4, 8, 16 and 32 bpp pixels%s\n",vectors?", scalar and NEON":"");
+}
+
 /* Before the first guest instruction the MMU is off. Check the end
  * of every 2 MB bank and the first mirror of the selected aperture. */
 static void test_vram(unsigned mb) {
@@ -270,8 +328,8 @@ int main(int argc,char **argv) {
     }
     if(argc>6 && !strcmp(argv[6],"ramcheck")){test_ram();return 0;}
     if(argc>6 && !strcmp(argv[6],"banks"))test_vram(config.vram_size);
-    if(argc>6 && !strcmp(argv[6],"neonscan")){if(!vidc_set_neon(1))fatal("NEON unavailable");test_scanout(config.vram_size);return 0;}
-    if(argc>6 && !strcmp(argv[6],"scanout")){test_scanout(config.vram_size);return 0;}
+    if(argc>6 && !strcmp(argv[6],"neonscan")){if(!vidc_set_neon(1))fatal("NEON unavailable");test_scanout(config.vram_size);test_depths();return 0;}
+    if(argc>6 && !strcmp(argv[6],"scanout")){test_scanout(config.vram_size);test_depths();return 0;}
     /* The whole ROM through Native trial. Compare the checkpoints with a run
      * that has no test name: they must be the same. */
     if(argc>6 && !strcmp(argv[6],"native")){extern int native_enabled;native_enabled=1;}

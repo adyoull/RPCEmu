@@ -200,9 +200,15 @@ uint32_t *frame_resize(int x,int y) {
     Frame *p=(Frame *)store;
     memset(p,0,bytes);
 #else
-    Frame *p=calloc(1,bytes);
-    if(!p) fatal("Out of memory for sprite");
-    free(frame);
+    /* Start the pixels on a cache line. Their place in the sprite would
+     * otherwise make most vector stores straddle two lines. */
+    static void *block;
+    void *raw=calloc(1,bytes+64);
+    if(!raw) fatal("Out of memory for sprite");
+    uintptr_t at=((uintptr_t)raw+offsetof(Frame,pixels)+63)&~(uintptr_t)63;
+    Frame *p=(Frame *)(at-offsetof(Frame,pixels));
+    free(block);
+    block=raw;
 #endif
     frame=p; allocations++;
     width=x; height=y;

@@ -281,6 +281,35 @@ HostFS.!Boot.!Run, try a ROM-only update with a marker in HostFS and
 then install HardDisc4 and check the marker in OS5SaveNN.HostFS. Test
 cancellation and an unavailable network before using a personal machine.
 
+### Screen conversion
+
+src/raster.h converts guest pixels to 32 bpp in spans, which the video
+worker can share. 4, 8, 16 and unmodified 32 bpp all use spans. With Use
+NEON, 16 bpp looks colours up through VTBL tables that deep_tables makes
+from the guest palette. That needs each component of the palette to depend
+only on its own five bits. If a program sets any other palette, the plain
+ARM code draws it.
+
+frame_resize starts the pixels on a cache line. Their place in the sprite
+is 60 bytes in, so without this every multiple store straddles two lines.
+
+Milliseconds to convert a whole 800x600 frame on core 0 of a Pi 4, built
+with GCCSDK GCC 4.7.4:
+
+| Guest depth | 2.0.0.98 | Now, plain ARM | Now, NEON |
+| --- | --- | --- | --- |
+| 4 bpp | 0.90 | 0.70-0.75 | as plain |
+| 8 bpp | 1.25-1.30 | 1.10-1.15 | as plain |
+| 16 bpp | 2.85 | 1.85-1.90 | 1.35-1.40 |
+| 32 bpp | 4.65-4.70 (NEON 1.70-1.75) | 1.35-1.40 | 1.60 |
+
+Memory limits all of these, so instruction counts are a poor guide. NEON
+for 4 bpp and for comparing rows before a plot was tried and made no
+useful difference on the Pi 4.
+
+**Probe ROM 1 - 2 32 neonscan** checks every pixel of a random picture at
+each depth, with four kinds of palette, with and without NEON.
+
 ## Native trial block translator
 
 Integrated in 2.0.0.97 from Andrew Youll's contributions to riscosbits/RPCEmu.

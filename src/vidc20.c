@@ -361,6 +361,13 @@ static int identity32;
 enum { VFP_CHECK=0x58ec0,VFP_CREATE=0x58ec1,VFP_DESTROY=0x58ec2,
        VFP_VERSION=0x58ec7,VFP_FEATURES=0x58ec8 };
 extern void vidc_neon_copy(uint32_t *,const uint8_t *,unsigned);
+extern void vidc_neon_deep(uint32_t *,const uint8_t *,unsigned,const uint8_t *);
+/* Red, green and blue for each value of the five bits in a 16 bpp pixel.
+ * Usable only while each component of the palette depends on just its own
+ * five bits, as the RISC OS 32 thousand colour palette does. */
+static uint8_t deep_table[3][32];
+static int deep_ready;
+static void deep_tables(void);
 static uint32_t vfp_state[1024] __attribute__((aligned(8)));
 static int vfp_live;
 static void release_vectors(void){
@@ -402,6 +409,20 @@ int vidc_set_neon(int enable){
     return 0;
 #endif
 }
+#ifdef RPCEMU_NEON_SWITCH
+static void deep_tables(void){
+    deep_ready=1;
+    for(unsigned i=0;i<256;i++){
+        uint8_t r=thr.pal[i].r,g=thr.pal[i].g>>8,b=thr.pal[i].b>>16;
+        /* The first entry for each value of the five bits sets the table.
+         * Red uses bits 0-4 of its index, green bits 1-5, blue bits 2-6. */
+        unsigned x=i&31,y=i>>1&31,z=i>>2&31;
+        if(i==x)deep_table[0][x]=r;else if(deep_table[0][x]!=r)deep_ready=0;
+        if(i==2*y)deep_table[1][y]=g;else if(deep_table[1][y]!=g)deep_ready=0;
+        if(i==4*z)deep_table[2][z]=b;else if(deep_table[2][z]!=b)deep_ready=0;
+    }
+}
+#endif
 /* Unmodified 32-bit palette. Mask the unused high byte even on
  * direct copies. The caller bounds the run by DMA wrap and dirty page. */
 #include "raster.h"
@@ -426,6 +447,9 @@ vidc_palette_update(void)
 		                                (vidc.cursor_palette[i] >> 8) & 0xff,
 		                                (vidc.cursor_palette[i] >> 16) & 0xff);
 	}
+#ifdef RPCEMU_NEON_SWITCH
+	deep_tables();
+#endif
 	thr.border_colour = makecol(vidc.border_colour & 0xff,
 	                            (vidc.border_colour >> 8) & 0xff,
 	                            (vidc.border_colour >> 16) & 0xff);
@@ -1271,6 +1295,17 @@ vidcthread(void)
 			}
 			for (x = 0; x < thr.vidc_xsize; x += 32) {
 				if (drawit) {
+#ifndef _RPCEMU_BIG_ENDIAN
+					unsigned n=2*(4096-(addr&4095));
+					if(n>2*(vidend-addr))n=2*(vidend-addr);
+					if(n>(unsigned)(thr.vidc_xsize-x))n=thr.vidc_xsize-x;
+					n&=~31u;
+					if(n){
+						span_copy(vidp+x,ramp+addr,n);
+						x+=n-32;addr+=n/2;
+					}else
+#endif
+					{
 					int xx;
 					for (xx = 0; xx < 32; xx += 8) {
 #ifdef _RPCEMU_BIG_ENDIAN
@@ -1293,6 +1328,7 @@ vidcthread(void)
 						vidp[x + xx + 7] = thr.palette[(ramp[addr + 3] >> 4) & 0xf];
 #endif
 						addr += 4;
+					}
 					}
 				} else {
 					addr += 16;
@@ -1395,6 +1431,17 @@ vidcthread(void)
 			}
 			for (x = 0; x < thr.vidc_xsize; x += 8) {
 				if (drawit) {
+#ifndef _RPCEMU_BIG_ENDIAN
+					unsigned n=(4096-(addr&4095))/2;
+					if(n>(vidend-addr)/2)n=(vidend-addr)/2;
+					if(n>(unsigned)(thr.vidc_xsize-x))n=thr.vidc_xsize-x;
+					n&=~7u;
+					if(n){
+						span_copy(vidp+x,ramp+addr,n);
+						x+=n-8;addr+=2*n;
+					}else
+#endif
+					{
 					int xx;
 					for (xx = 0; xx < 8; xx += 2) {
 						uint16_t temp16;
@@ -1413,6 +1460,7 @@ vidcthread(void)
 #endif
 						vidp[x + xx + 1] = thr.pal[temp16 & 0xff].r | thr.pal[(temp16 >> 4) & 0xff].g | thr.pal[(temp16 >> 8) & 0xff].b;
 						addr += 4;
+					}
 					}
 				} else {
 					addr += 16;
