@@ -21,6 +21,7 @@
 /* FPA10 floating-point coprocessor emulation (see fpa.c). */
 #define FPA
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -589,7 +590,27 @@ arm_unpredictable(uint32_t opcode)
 	}
 }
 
+/**
+ * Add the RdHi:RdLo accumulator to the product of a SMLAL.
+ *
+ * Done a word at a time on purpose. Given a 64-bit addition, GCC 4.7 merges it
+ * with the signed multiply into UMLAL, which is wrong for negative operands.
+ */
+static inline uint64_t
+arm_accumulate_signed(uint64_t product, uint32_t low, uint32_t high)
+{
+	const uint32_t sum = (uint32_t) product + low;
+	const uint32_t carry = sum < low;
+
+	return ((uint64_t) ((uint32_t) (product >> 32) + high + carry) << 32) | sum;
+}
+
+static int translate_test(void);
 #include "loops.h"
+#ifdef RPCEMU_NO_DEBUGGER
+#include "translate.h"
+#include "translate_test.h"
+#endif
 static uint32_t linear_lo,linear_hi;
 
 /**
@@ -601,12 +622,33 @@ int
 arm_exec(void)
 {
 	int linecyc;
+#if defined(RPCEMU_NO_DEBUGGER) && defined(__riscos__)
+	const int translate = native_enabled && tr_enabled && !debugger_hook_active;
+	uint32_t untried = ~0u; /* do not offer this PC to the translator */
+#endif
 
 	for (linecyc = 0; linecyc < 200; linecyc++) {
 		uint32_t opcode;
 		uint32_t lhs, rhs, dest;
 		uint32_t addr, data, offset, writeback;
 
+#if defined(RPCEMU_NO_DEBUGGER) && defined(__riscos__)
+		/* Blocks start where control arrives, or after an instruction
+		 * the translator left to the interpreter. */
+		if (__builtin_expect(translate, 0)) {
+			if (PC != untried && !arm.event &&
+			    (arm.r15_mask == 0xfffffffcu ||
+			     (arm.r15_mask == 0x03fffffcu && PC < 0x03fff000u))) {
+				linecyc += (int) tr_run((unsigned) (200 - linecyc));
+				if (linecyc >= 200) {
+					break;
+				}
+				untried = tr_reason == 1 ? ~0u : PC + 4;
+			} else {
+				untried = PC + 4;
+			}
+		}
+#endif
 		if ((PC >> 12) != pccache) {
 			pccache = PC >> 12;
 			pccache2 = getpccache(PC);
@@ -621,7 +663,7 @@ arm_exec(void)
 #ifdef RPCEMU_NO_DEBUGGER
         /* Resume long hot spans at a new 200-slot boundary, even across
          * guest pages. The range is a hint, never an executable pointer. */
-        if(!linecyc && native_enabled && !debugger_hook_active && !arm.event &&
+        if(!linecyc && native_enabled && !tr_enabled && !debugger_hook_active && !arm.event &&
            PC>=linear_lo && PC<linear_hi &&
            (arm.r15_mask==0xfffffffcu || (arm.r15_mask==0x03fffffcu && pccache<0x3fff))){
             unsigned used=loop_run(pccache2+(PC>>2),PC,200);
@@ -643,6 +685,9 @@ arm_exec(void)
 				if ((opcode & 0xe0000f0) == 0xb0) {
 					// LDRH/STRH
 					if (opcode & 0x100000) {
+#ifdef RPCEMU_NO_DEBUGGER
+                        if(palette_merge(opcode,linecyc)){linecyc+=2;goto skip;}
+#endif
 						arm_ldrh(opcode);
 					} else {
 						arm_strh(opcode);
@@ -875,9 +920,8 @@ arm_exec(void)
 					// SMLAL
 					int64_t mula = (int64_t) (int32_t) arm.reg[MULRS];
 					int64_t mulb = (int64_t) (int32_t) arm.reg[MULRM];
-					int64_t current = ((int64_t) arm.reg[MULRD] << 32) |
-					                  arm.reg[MULRN];
-					int64_t mulres = (mula * mulb) + current;
+					const uint64_t mulres = arm_accumulate_signed((uint64_t) (mula * mulb),
+					    arm.reg[MULRN], arm.reg[MULRD]);
 
 					arm.reg[MULRN] = (uint32_t) mulres;
 					arm.reg[MULRD] = (uint32_t) (mulres >> 32);
@@ -892,9 +936,8 @@ arm_exec(void)
 					// SMLALS
 					int64_t mula = (int64_t) (int32_t) arm.reg[MULRS];
 					int64_t mulb = (int64_t) (int32_t) arm.reg[MULRM];
-					int64_t current = ((int64_t) arm.reg[MULRD] << 32) |
-					                  arm.reg[MULRN];
-					int64_t mulres = (mula * mulb) + current;
+					const uint64_t mulres = arm_accumulate_signed((uint64_t) (mula * mulb),
+					    arm.reg[MULRN], arm.reg[MULRD]);
 
 					arm.reg[MULRN] = (uint32_t) mulres;
 					arm.reg[MULRD] = (uint32_t) (mulres >> 32);
@@ -1008,6 +1051,9 @@ arm_exec(void)
 					arm_compare_rd15(opcode, dest);
 				} else {
 					arm_flags_sub(lhs, rhs, dest);
+#ifdef RPCEMU_NO_DEBUGGER
+                    if(draw_clip(opcode,linecyc))linecyc+=3;
+#endif
 				}
 				break;
 
@@ -1234,6 +1280,16 @@ arm_exec(void)
 					arm_compare_rd15(opcode, lhs & arm_imm(opcode));
 				} else {
 					arm_flags_logical(lhs & arm_imm_cflag(opcode));
+#ifdef RPCEMU_NO_DEBUGGER
+                    if(draw_edge(opcode,linecyc)){
+                        linecyc+=3;
+                        if(linecyc<199 && (PC&4095)<4092 && pccache2[(PC>>2)+1]==0x01a0f00eu){
+                            if(*pcpsr&ZFLAG)arm_write_dest(0x01a0f00eu,arm.reg[14]);
+                            else arm.reg[15]+=4;
+                            linecyc++;
+                        }
+                    }
+#endif
 				}
 				break;
 
@@ -1553,11 +1609,15 @@ arm_exec(void)
 				}
 				break;
 
+			case 0x79: // LDR Rd, [Rn, +reg...]
+#ifdef RPCEMU_NO_DEBUGGER
+                if(palette_merge(opcode,linecyc)){linecyc+=2;break;}
+#endif
+                // Fall-through
 			case 0x61: // LDR Rd, [Rn], -reg...
 			case 0x69: // LDR Rd, [Rn], +reg...
 			case 0x71: // LDR Rd, [Rn, -reg...]
 			case 0x73: // LDR Rd, [Rn, -reg...]!
-			case 0x79: // LDR Rd, [Rn, +reg...]
 			case 0x7b: // LDR Rd, [Rn, +reg...]!
 				if (opcode & 0x10) {
 					arm_exception_undefined();
@@ -1669,11 +1729,15 @@ arm_exec(void)
 				}
 				break;
 
+			case 0x7d: // LDRB Rd, [Rn, +reg...]
+#ifdef RPCEMU_NO_DEBUGGER
+                if(palette_merge(opcode,linecyc)){linecyc+=2;break;}
+#endif
+                // Fall-through
 			case 0x65: // LDRB Rd, [Rn], -reg...
 			case 0x6d: // LDRB Rd, [Rn], +reg...
 			case 0x75: // LDRB Rd, [Rn, -reg...]
 			case 0x77: // LDRB Rd, [Rn, -reg...]!
-			case 0x7d: // LDRB Rd, [Rn, +reg...]
 			case 0x7f: // LDRB Rd, [Rn, +reg...]!
 				if (opcode & 0x10) {
 					arm_exception_undefined();
@@ -1741,9 +1805,9 @@ arm_exec(void)
 					addr += 4;
 				}
 #ifdef RPCEMU_NO_DEBUGGER
-				/* Short lists pay more for the generated call than
-                 * they save. Leave them in the normal direct helper. */
-				if (offset >= 20 && native_enabled && multi_run(opcode, addr, writeback, offset)) break;
+				/* Short lists with PC keep the ordinary return semantics. */
+				if (native_enabled && (offset >= 20 || (offset >= 8 && !(opcode & 0x8000))) &&
+				    multi_run(opcode, addr, writeback, offset)) break;
 #endif
 				arm_store_multiple(opcode, addr, writeback);
 				break;
@@ -1760,9 +1824,9 @@ arm_exec(void)
 					addr += 4;
 				}
 #ifdef RPCEMU_NO_DEBUGGER
-				/* Short lists pay more for the generated call than
-                 * they save. Leave them in the normal direct helper. */
-				if (offset >= 20 && native_enabled && multi_run(opcode, addr, writeback, offset)) break;
+				/* Short lists with PC keep the ordinary return semantics. */
+				if (native_enabled && (offset >= 20 || (offset >= 8 && !(opcode & 0x8000))) &&
+				    multi_run(opcode, addr, writeback, offset)) break;
 #endif
 				arm_store_multiple(opcode, addr, writeback);
 				break;
@@ -1807,9 +1871,9 @@ arm_exec(void)
 					addr += 4;
 				}
 #ifdef RPCEMU_NO_DEBUGGER
-				/* Short lists pay more for the generated call than
-                 * they save. Leave them in the normal direct helper. */
-				if (offset >= 20 && native_enabled && multi_run(opcode, addr, writeback, offset)) break;
+				/* Short lists with PC keep the ordinary return semantics. */
+				if (native_enabled && (offset >= 20 || (offset >= 8 && !(opcode & 0x8000))) &&
+				    multi_run(opcode, addr, writeback, offset)) break;
 #endif
 				arm_load_multiple(opcode, addr, writeback);
 				break;
@@ -1826,9 +1890,9 @@ arm_exec(void)
 					addr += 4;
 				}
 #ifdef RPCEMU_NO_DEBUGGER
-				/* Short lists pay more for the generated call than
-                 * they save. Leave them in the normal direct helper. */
-				if (offset >= 20 && native_enabled && multi_run(opcode, addr, writeback, offset)) break;
+				/* Short lists with PC keep the ordinary return semantics. */
+				if (native_enabled && (offset >= 20 || (offset >= 8 && !(opcode & 0x8000))) &&
+				    multi_run(opcode, addr, writeback, offset)) break;
 #endif
 				arm_load_multiple(opcode, addr, writeback);
 				break;
@@ -1873,7 +1937,7 @@ arm_exec(void)
 #ifdef RPCEMU_NO_DEBUGGER
 				/* A taken backwards branch often revisits the same block.
 				 * Leave the ordinary final PC increment to skip below. */
-				if (offset>=0x80000000u && !arm.event &&
+				if (offset>=0x80000000u && !arm.event && !debugger_hook_active &&
 				    (arm.r15_mask==0xfffffffcu ||
 				     (native_enabled && arm.r15_mask==0x03fffffcu && pccache<0x3fff))) {
 					/* R15 includes NZCV, interrupt masks and mode in 26-bit
@@ -1892,7 +1956,13 @@ arm_exec(void)
 						/* Only the simple BNE back edge can end a counted
 						 * copy. A rejected match executes the original body. */
 						unsigned budget=199-linecyc;
-						if(native_enabled && opcode==0x0afffffbu &&
+						if(native_enabled && opcode==0x2affffedu && *src==0xe1a0533eu)
+                            linecyc+=shifted_copy(src,next,budget);
+                        else if(native_enabled && opcode==0x1afffff7u && *src==0xe4904004u)
+                            linecyc+=masked_copy(src,next,budget);
+                        else if(native_enabled && opcode==0x8afffff5u && *src==0xe53b8004u)
+                            linecyc+=edge_scan(src,next,budget);
+                        else if(native_enabled && opcode==0x0afffffbu &&
 						   (*src&0xfff00fff)==0xe5c0004c)
 							linecyc+=timer_wait(src,next,budget);
 						else if(native_enabled && opcode==0x2afffffbu &&
@@ -1901,7 +1971,9 @@ arm_exec(void)
 						else if(native_enabled && opcode==0x1afffffbu &&
 						   (*src>>26)==0x3a && (*src&0x00100000u))
 							linecyc+=transfer_run(src,next,budget);
-						else if((*src&0x0e300000u)==0x04000000u){
+						else if(native_enabled && tr_enabled){
+							/* translated from the top of the loop */
+						}else if((*src&0x0e300000u)==0x04000000u){
 							if(store_entry(*src,next,src))
 								linecyc+=loop_run(src,next,budget);
 						}else if(cpsr==16 || !(*src & 0x0c000000u) || direct_memory(*src))

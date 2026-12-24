@@ -2,7 +2,19 @@
  * Decoded A32 loop prefixes. Included by arm.c so both paths use the
  * same register file, conditions, flags and direct memory mappings. */
 #ifdef RPCEMU_NO_DEBUGGER
-enum { LOOP_LEN=64, LOOP_COUNT=1024 };
+/* Optional benchmark counters. No sampling or storage in normal builds.
+ * Lookups, replacements, short prefixes, decoded calls, memory exits,
+ * taken branches, fall-throughs, total block calls and compiled evictions. */
+#ifdef RPCEMU_JIT_PROFILE
+unsigned jit_counts[9];
+#define JIT_COUNT(i) (++jit_counts[i])
+#else
+#define JIT_COUNT(i) ((void)0)
+#endif
+/* Different offsets on one 4 KiB page must never compete for a set:
+ * loop_run retains a pair of pointers for the current guarded slice. */
+enum { LOOP_LEN=100, LOOP_SETS=1024, LOOP_COUNT=2*LOOP_SETS };
+static unsigned char recent_way[LOOP_SETS];
 typedef struct {
     uint32_t word,imm;
     uint8_t op,cond,rn,rd;
@@ -16,6 +28,7 @@ typedef struct {
     int delta,stable;
 } Loop;
 static Loop loops[LOOP_COUNT];
+extern int tr_enabled;
 unsigned spin_slots,native26_slots,linked_slots,linked_calls;
 unsigned native_loads,native_stores,native_copy_bytes,native_copy_slots;
 int native_enabled;
@@ -42,6 +55,9 @@ static inline int logical_flags(unsigned op){
     return (op&1) && (op<=3 || op==17 || op==19 || (op>=24 && op<=31));
 }
 static inline int direct_memory(uint32_t word){
+    /* Also allow immediate pre-indexed loads and stores with writeback in Native.
+     * Base and destination must differ (checked during decode). */
+    if((word&0x0f200000u)==0x05200000u)return native_enabled;
     /* Immediate LDR/LDRB or STR/STRB, pre-index without writeback or ordinary post-index.
      * P=0 W=1 (unprivileged transfer) must go through the interpreter. */
     if((word&0x0c200000u)!=0x04000000u)return 0;
@@ -88,7 +104,9 @@ static unsigned decode_loop(Loop *b,const uint32_t *src,unsigned limit)
             if(rn==15 || rd==rn || ((w>>8)&15)==15)break;
             op=36;imm=0;
         }else if(direct_memory(w)){
-            if(rn==rd)break;
+            /* A pointer chase (LDR Rn,[Rn,...]) has no base writeback.
+             * The old value remains live until all map checks succeed. */
+            if(rn==rd && (!native_enabled || (w&0x01300000u)!=0x01100000u))break;
             /* A post-indexed load must still see the original Rm when
              * applying writeback after the memory operation. */
             if((w&0x03100000)==0x02100000 && rd==(w&15))break;
@@ -132,7 +150,7 @@ static unsigned decode_loop(Loop *b,const uint32_t *src,unsigned limit)
     if(b->branch && b->delta==0 && (n==1 || n==2)){
         LoopOp *test=b->ops+n-1;
         b->stable=test->cond==14 && test->op>=17 && test->op<=23 &&
-            (n==1 || (b->ops[0].cond==14 && b->ops[0].op==32 && !(b->ops[0].word&(1u<<25))));
+            (n==1 || (b->ops[0].cond==14 && b->ops[0].op==32 && !(b->ops[0].word&((1u<<25)|(1u<<21)))));
     }
     return n;
 }
@@ -162,7 +180,7 @@ static inline unsigned run_decoded(const Loop *b){
                 arm.reg[u->rd]=byte?*(const uint8_t *)(base+addr):
                                     *(const uint32_t *)(base+addr);
             }
-            if(u->op&1)arm.reg[u->rn]=adjusted;
+            if((u->op&1) || (u->word&(1u<<21)))arm.reg[u->rn]=adjusted;
             continue;
         }
         int logical=logical_flags(u->op);
@@ -208,7 +226,15 @@ static inline unsigned run_decoded(const Loop *b){
 #include "compile_queue.h"
 #endif
 static Loop *loop_lookup(const uint32_t *src,uint32_t pc){
-    Loop *b=loops+(((pc>>2)^(pc>>12))&(LOOP_COUNT-1));
+    JIT_COUNT(0);
+    unsigned set=((pc>>2)^(pc>>12))&(LOOP_SETS-1);
+    unsigned way=recent_way[set];
+    Loop *b=loops+2*set+way;
+    if(b->source!=src){
+        way^=1;
+        b=loops+2*set+way;
+        recent_way[set]=way;
+    }
     unsigned limit=1024-((pc>>2)&1023);
     if(limit>LOOP_LEN)limit=LOOP_LEN;
     if(!native_enabled && limit>12)limit=12;
@@ -217,6 +243,10 @@ static Loop *loop_lookup(const uint32_t *src,uint32_t pc){
     uintptr_t code_page=(uintptr_t)src-(pc&4095);
     if(b->source!=src || b->code_page!=code_page || b->allow_store!=!!native_enabled ||
        b->psr_index!=(unsigned)cpsr || b->checked>limit || memcmp(src,b->words,b->checked*4)){
+        JIT_COUNT(1);
+#ifdef __riscos__
+        if(emitted[b-loops].fn)JIT_COUNT(8);
+#endif
         b->count=decode_loop(b,src,limit);
         b->code_page=code_page;
 #ifdef __riscos__
@@ -237,7 +267,7 @@ static unsigned loop_body(Loop *b,unsigned remaining){
         if(entry->fn){
             if(entry->linked==2)return straight_run(b,entry);
             if(entry->linked){
-                unsigned span=b->count+1,limit=remaining/span;
+                unsigned span=b->count+1,limit=b->delta?1:remaining/span;
                 unsigned ret=entry->fn(arm.reg,NULL,NULL,limit);
                 unsigned rounds=limit-(ret>>8),slots=rounds*span;
                 native_slots+=slots;
@@ -258,20 +288,64 @@ static unsigned loop_body(Loop *b,unsigned remaining){
         }
     }
 #endif
+    JIT_COUNT(3);
     unsigned n=run_decoded(b);
     if(n==b->count && b->branch && flaglookup[b->branch-1][*pcpsr>>28])n|=128;
     return n;
 }
 /* Blocks cannot write the active code page or call devices. Reuse their checked words only within one arm_exec slice.
  * All control-flow targets stay in guest address space. */
+#ifdef __riscos__
+/* Enter the second compiled span without returning to the C dispatcher.
+ * Both arguments are validated host entries. No guest register supplies
+ * either target. r3 is the invariant checked word for both spans. */
+extern unsigned rpc_link_pair(LoopFn,LoopFn,uint32_t *,uintptr_t);
+unsigned paired_slots;
+static int run_pair(const Loop *a,const Loop *b){
+    NativeLoop *x=emitted+(a-loops),*y=emitted+(b-loops);
+    if(!x->fn || !y->fn || x->linked!=2 || y->linked!=2 ||
+       x->base!=y->base || a->count!=100 || b->count!=100 ||
+       a->branch || b->branch || a->psr_index!=b->psr_index ||
+       b->source!=a->source+100)return 0;
+    uintptr_t ptr=0;
+    if(x->base!=15){
+        /* compile_resident never writes its invariant address register.
+         * A same-page data store must miss BOTH validated code spans. */
+        uint32_t addr=arm.reg[x->base];
+        uintptr_t read=vraddrl[addr>>12],write=vwaddrl[addr>>12];
+        if((addr&3) || (read&1))return 0;
+        ptr=read+addr;
+        if((x->stores || y->stores) && ((write&3) || write!=read ||
+           ptr-(uintptr_t)a->source<800))return 0;
+    }
+    rpc_link_pair(x->fn,y->fn,arm.reg,ptr);
+    native_slots+=200;straight_slots+=200;paired_slots+=200;
+    native_loads+=a->always_loads+b->always_loads;
+    native_stores+=x->stores+y->stores;
+    if(a->psr_index==15)native26_slots+=200;
+    loop_hits+=2;loop_slots+=200;straight_links++;
+    return 1;
+}
+#endif
 static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
     unsigned used=0;
     uint32_t here=pc,second_pc=0;
     Loop *second=NULL;
     Loop *first=loop_lookup(src,pc),*b=first;
-    if(first->count<3 && !first->branch)return 0;
+    if(first->count<3 && !first->branch){JIT_COUNT(2);return 0;}
+#ifdef __riscos__
+    if(remaining==200 && native_enabled && first->count==100 &&
+       (pc&4095)<=3296 && emitted[first-loops].fn && emitted[first-loops].linked==2 &&
+       run_pair(first,loop_lookup(src+100,pc+400))){
+        arm.reg[15]=((pc+804)&arm.r15_mask)|(arm.reg[15]&~arm.r15_mask);
+        return 200;
+    }
+#endif
     while(b->count && b->count+!!b->branch<=remaining-used){
         unsigned result=loop_body(b,remaining-used),n=result&127;
+        JIT_COUNT(7);
+        if(n<b->count)JIT_COUNT(4);
+        else if(b->branch)JIT_COUNT((result&128)?5:6);
         unsigned extra=result>>8;
         if(extra){
             used+=extra*(n+1);
@@ -283,7 +357,10 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
         if(n<b->count || !b->branch){
             here+=4*n;
             if(n!=LOOP_LEN || used==remaining || (here>>12)!=(pc>>12))break;
-            /* Link a fall-through within this instruction budget. Always
+            /* Straight-line blocks absorb the adjacent span up to half
+             * a slice. A store can modify a different span on this page:
+             * never follow a branch from this path, even to a cached pair.
+             * Always
              * revalidate the next span, including after guest stores. */
             b=loop_lookup(pccache2+(here>>2),here);
 #ifdef __riscos__
@@ -293,8 +370,13 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
             continue;
         }
         ++used;++loop_branches;
-        if(!(result&128)){here+=4*(n+1);break;}
-        here+=(uint32_t)b->delta*4;
+        if(!(result&128)){
+            here+=4*(n+1);
+            /* A forward conditional skip often falls through into another
+             * basic block. Keep the same page and instruction budget. Leave
+             * loop exits and short tails to ordinary dispatch. */
+            if(!native_enabled || b->delta<=(int)n+1 || remaining-used<3)break;
+        }else here+=(uint32_t)b->delta*4;
         /* Within one 200-slot interval no device can mutate the
          * backing page. Recheck on every interval and on pending IRQ. */
         if(b->stable){
@@ -307,7 +389,7 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
         if(here==pc){b=first;++loop_rounds;}
         else{
             /* Do not displace the active block. */
-            if(!((here^pc)&((LOOP_COUNT-1)*4)))break;
+            if(!((here^pc)&((LOOP_SETS-1)*4)))break;
             /* Once per dispatch, validate the common two-block path.
              * The cached pair is local to this guarded slice only. */
             if(second && second_pc==here)b=second;
@@ -327,6 +409,88 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
     return used;
 }
 
+/* A masked sprite plotter often translates one palette entry and merges it
+ * into a packed pixel word. Fuse indexed LDRB/LDRH/LDR, BIC dst,dst,mask
+ * / ORR dst,dst,tmp,LSL #n. Match the live instructions, never a ROM address.
+ * Keep tmp visible and let the normal store handle screen dirtiness. */
+static inline int palette_merge(uint32_t op,unsigned slot){
+    uint32_t kind=op&0xfff00ff0u;
+    if(kind!=0xe7d00000u && kind!=0xe7900100u && kind!=0xe7900000u &&
+       !(kind==0xe19000b0u && arm.arch_v4))return 0;
+    if(!native_enabled || slot>197 || arm.event || debugger_hook_active)return 0;
+    uint32_t pc=PC;
+    if((pc&4095)>4084 || (arm.r15_mask==0x03fffffcu && pc>=0x03fff000u))return 0;
+    const uint32_t *code=pccache2+(pc>>2);
+    uint32_t clear=code[1],combine=code[2];
+    unsigned dst=(clear>>12)&15,tmp=(op>>12)&15,table=(op>>16)&15,index=op&15;
+    if(dst==15 || tmp==15 || table==15 || index==15 || dst==tmp ||
+       (combine&0xfffff07fu)!=(0xe1800000u|dst*0x11000u|tmp))return 0;
+    uint32_t mask;
+    if((clear&0xfffff000u)==(0xe3c00000u|dst*0x11000u))mask=arm_imm(clear);
+    else if((clear&0xfffffff0u)==(0xe1c00000u|dst*0x11000u) &&
+            (clear&15)!=15 && (clear&15)!=tmp)mask=arm.reg[clear&15];
+    else return 0;
+    uint32_t addr=arm.reg[table]+(arm.reg[index]<<(kind==0xe7900100u?2:0));
+    uintptr_t base=vraddrl[addr>>12];
+    if(base&1)return 0; /* Unmapped or device access: replay the original LDRB. */
+    uint32_t entry;
+    if(kind==0xe7d00000u)entry=mem_read8(addr);
+    else if(kind==0xe19000b0u){
+        if(addr&1)return 0;
+        entry=(mem_read32(addr&~3u)>>((addr&2)*8))&65535u;
+    }else{
+        if(addr&3)return 0;
+        entry=mem_read32(addr);
+    }
+    arm.reg[tmp]=entry;
+    arm.reg[dst]=(arm.reg[dst]&~mask)|(entry<<((combine>>7)&31));
+    arm.reg[15]+=8;
+    return 1;
+}
+
+/* Draw tests a winding bit, toggles it and either selects a new edge
+ * or compares coordinates. Only fuse the three operations after TST.
+ * The caller handles a conditional return using the updated flags. */
+static inline int draw_edge(uint32_t op,unsigned slot){
+    if((op&0xfff0f000u)!=0xe3100000u || slot>196 || !native_enabled ||
+       arm.event || debugger_hook_active)return 0;
+    uint32_t pc=PC;
+    if((pc&4095)>4080 || (arm.r15_mask==0x03fffffcu && pc>=0x03fff000u))return 0;
+    unsigned bit=(op>>16)&15;
+    const uint32_t *p=pccache2+(pc>>2);
+    if(bit==15 || p[1]!=(0xe2200000u|bit*0x11000u|(op&4095)))return 0;
+    unsigned d=(p[2]>>12)&15,m=p[2]&15;
+    if(d==15 || m==15 || (p[2]&0xffff0ff0u)!=0x01a00000u ||
+       p[3]!=(0x11500000u|(d<<16)|m))return 0;
+    arm.reg[bit]^=arm_imm(op);
+    if(*pcpsr&ZFLAG)arm.reg[d]=arm.reg[m];
+    else arm_flags_sub(arm.reg[d],arm.reg[m],arm.reg[d]-arm.reg[m]);
+    arm.reg[15]+=12;
+    return 1;
+}
+
+/* Draw's horizontal span clipper compares up to three more signed
+ * coordinate pairs while GE holds. Once LT is established all later
+ * CMPGE instructions are skipped, including their flag changes. */
+static inline int draw_clip(uint32_t op,unsigned slot){
+    if((op&0xfff0fff0u)!=0xe1500000u || !native_enabled || slot>196 ||
+       arm.event || debugger_hook_active)return 0;
+    uint32_t pc=PC;
+    if((pc&4095)>4080 || (arm.r15_mask==0x03fffffcu && pc>=0x03fff000u))return 0;
+    const uint32_t *p=pccache2+(pc>>2);
+    for(unsigned i=1;i<=3;i++){
+        uint32_t w=p[i];
+        if((w&0xfff0fff0u)!=0xa1500000u || (w&15)==15 || ((w>>16)&15)==15)return 0;
+    }
+    for(unsigned i=1;i<=3 && flaglookup[10][*pcpsr>>28];i++){
+        unsigned a=arm.reg[(p[i]>>16)&15],b=arm.reg[p[i]&15];
+        arm_flags_sub(a,b,a-b);
+    }
+    arm.reg[15]+=12;
+    return 1;
+}
+
+#include "spans.h"
 #include "hot.h"
 #include "multiple.h"
 #include "transfer.h"
@@ -336,6 +500,8 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
 #include "resident_test.h"
 #include "strip_test.h"
 #include "hot_test.h"
+#include "palette_test.h"
+#include "graphics_test.h"
 #include "shift_test.h"
 
 /* Isolated benchmark. Only the private in-memory ROM copy is used.
@@ -343,6 +509,7 @@ static unsigned loop_run(const uint32_t *src,uint32_t pc,unsigned remaining){
 void cpu_trial_init(void) {
     const uint32_t code[]={0xe2800001,0xe0211000,0xe2822003,0xe0833001,0xeafffffa};
     memcpy(rom,code,sizeof code);
+    tr_reset();
     updatemode(0x13);
     memset(arm.reg,0,sizeof arm.reg);
     arm.reg[15]=8;arm.reg[16]=0xd3;
@@ -358,6 +525,9 @@ void cpu_trial_step(void) {
 /* Disposable probe only. Check every supported ALU operation across
  * all predicates and flag combinations, aligned and exceptional loads. */
 int loop_test(void){
+    /* These cases patch the ROM image directly and count the older
+     * paths. translate_test.h covers the translator. */
+    tr_enabled=0;
     uint32_t data[2]={0x12345678,0x87654321};
     uint32_t src[4]={0,0xe4914004,0xe3140102,0x02855004};
     unsigned ops[]={0,2,4,5,8,9,17,19,21,23,24,26,28,30};
@@ -440,6 +610,17 @@ int loop_test(void){
     if(PC!=28 || arm.reg[0]!=40 || arm.reg[2] || arm.reg[3] || arm.reg[4] || loop_rounds==prior)return 10;
     cpu_trial_init();cpu_trial_step();
     if(PC || cpu_trial_result()!=400)return 11;
+    /* SMLAL and SMLALS with a negative operand, through the interpreter:
+     * -2 * 3 + 1. GCC 4.7 once turned these into unsigned UMLAL. */
+    for(unsigned flags=0;flags<2;flags++){
+        rom[0]=0xe0e10392u|(flags<<20);rom[1]=0xeafffffe;
+        arm.reg[0]=1;arm.reg[1]=0;arm.reg[2]=0xfffffffeu;arm.reg[3]=3;
+        arm.reg[15]=8;pccache=~0u;
+        arm_exec();
+        if(arm.reg[0]!=0xfffffffbu || arm.reg[1]!=0xffffffffu)return 19;
+    }
+    puts("PASS signed multiply accumulate");
+    cpu_trial_init();cpu_trial_step();
     unsigned initial=spin_slots;
     rom[0]=0xe3500001;rom[1]=0x1afffffd;
     arm.reg[0]=0;arm_exec();
@@ -490,6 +671,8 @@ int loop_test(void){
     }
     puts("PASS low and high data map comparisons");
     check=resident_test();if(check)return check;
+    check=graphics_test();if(check)return check;
+    check=palette_test();if(check)return check;
     check=hot_test();if(check)return check;
     check=shifted_test();if(check)return check;
     check=strip_test();if(check)return check;
@@ -499,6 +682,7 @@ int loop_test(void){
     puts("PASS stable spin detection, changed predicate and wake");
     puts("PASS split loop, conditional exit and CPU trial");
     puts("PASS dispatch boundaries and code changes");
+    check=translate_test();if(check)return check;
 #ifdef __riscos__
     emitted[0].fn=NULL;
     printf("PASS native A32 vs decoded %u cases\n",trials);

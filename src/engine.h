@@ -35,6 +35,9 @@ static void serve_host(HostAction fn,void *arg){
     waiting_since=now();
 }
 static int wait_primary(void){
+    /* The worker often parks between the stop request and the status
+     * SWI. Recheck briefly, then use the normal watchdog and futex. */
+    for(unsigned i=0;i<16;i++)if(observe(&job.phase)!=RUN_GUEST)return 1;
     _kernel_swi_regs r={{active_thread}};
     if(_kernel_swi(chunk+INFO,&r,&r) || (r.r[0]>=3 && r.r[0]<=5))return 0;
     if(now()-waiting_since>500)return 0;

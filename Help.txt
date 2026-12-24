@@ -9,10 +9,10 @@ Speed
 Timed targets 20 million instruction slots per second. Unlimited runs
 as fast as the desktop allows. Timed + idle lets a guest using
 Portable_Idle wait for an interrupt while devices keep ticking.
-Native trial is experimental. It translates selected 26-bit and
-32-bit arithmetic loops, single and multiple register transfers and
-counted copies on the Pi 4. Other instructions run through the interpreter
-at Unlimited speed. NEON graphics can be enabled separately.
+Native trial is experimental. It translates frequently used blocks
+of 26-bit and 32-bit ARM instructions on the Pi 4, including calls,
+returns and memory transfers. Other instructions run through the
+interpreter at Unlimited speed. NEON graphics can be enabled separately.
 Use copies of disc images and leave HostFS writes off for trials.
 Return to Timed to disable translation. Save records the speed.
 
@@ -27,6 +27,100 @@ Cancel, Escape and the close icon discard changes since opening Choices
 or the last Save. A machine folder created with New stays on disc.
 Choose Info on the iconbar menu for credits and the release number.
 Help... opens this file. Use Quit on that menu to exit RPCEmu.
+
+Naming the private HostFS drive
+
+Before starting the machine, tick HostFS writes in Choices. This
+also allows the guest to change files on its private drive. The
+Shared Drive setting is separate. In the guest, open the menu over
+the private HostFS icon, choose Name disc, type a label and press
+Return. You can also press F12 and enter either command.
+
+  HostFS_NameDisc Work
+  HostFS_NameDisk Work
+
+Use 1 to 10 letters, digits, hyphens or underscores. Shared is
+reserved. Set the name to HostFS to restore the default. The name
+is kept in DiscName inside that machine. The host folder stays
+HostFS, and HostFS::HostFS.$ continues to work as an alias for
+HostFS::Work.$. Shared has its own name and permissions as before.
+
+Choose Free on either drive to see the space on its host volume.
+Read-only drives report zero writable bytes. Two folders on the
+same host volume share its capacity.
+
+Data CDs
+
+Before starting a machine, drop an ISO 9660 image onto the CD-ROM
+field in Choices. This enables the drive. Alternatively tick CD-ROM,
+then type the path or leave it blank for an empty drive. Save stores
+the selection with this machine. Start uses the current selection.
+
+In the guest open the CD icon or use *Cat CDFS::0.$. A guest needs
+CDFS and an ATAPI driver. If the drive is hidden, use *CDDevices to
+check for RPCEmuCD. If detected, try *Configure CDROMDrives 1 and
+restart the guest.
+
+With the drive enabled at startup you can use Choices to drop
+another ISO onto the field and click Save to change discs while
+running. Eject removes the current CD. Save again to remember an
+empty drive. If an ISO has moved, clear the field or select a new
+file before starting. Quit and relaunch RPCEmu to enable or disable
+the drive hardware after startup.
+
+ISO images are read-only data CDs with 2048-byte sectors. Audio
+tracks, BIN/CUE pairs and physical drive passthrough are unsupported.
+An ADFS hard disc image is optional.
+
+Install RISC OS 5
+
+Open Choices before starting a guest. Select an existing machine, or
+choose New... from Machine and type a name. Next to ROM, click the
+Install OS 5... button. The installer uses the host Internet connection and the
+host's !CaCertificates bundle. Check that the host clock is correct.
+Check HTTPS tests the official download page without creating a
+machine or installing files. The Pi uses TLS 1.2 with host certificate
+and server name verification.
+
+Stable is selected initially. Tick the development option to use the
+current development ROM. RPCEmu reads the Risc PC downloads page at
+www.riscosopen.org and extracts the softload ROM to the machine's ROM
+file. If a different external ROM was selected, its file stays in place.
+
+Install HardDisc4 is ticked for a new or empty drive. The contents
+go directly into HostFS, including !Boot. This replaces the whole
+private drive. Leave it unticked for a ROM-only update. For an existing
+machine the safest way to keep all your files in place is ROM-only.
+The installer leaves Shared, the ADFS image and CMOS alone.
+
+Click Install to download, check and save the current Choices.
+The installer shows 100% and the backup folder when it finishes.
+Click Done to return to Choices, then Start to run the guest. Use
+Cancel to stop before the final file swap. A new machine folder can
+remain if a download fails. The previous ROM and Choices, plus the old
+HostFS when replaced, move into OS5Save00, OS5Save01 or the next free
+backup folder inside the machine. Copy any personal files you still
+need from the backup. Keep it until the machine has been tested.
+
+Choose Start. In the guest, open HostFS::HostFS.$ to find !Boot.
+Installing files leaves the guest's boot settings as they were. For
+a new guest, run !Boot from HostFS and configure startup in the guest
+as needed. Tick HostFS writes in Choices to allow saved changes.
+
+Machine inspector
+
+After starting a machine, choose Inspector... on the host iconbar menu.
+It updates twice a second. Freeze keeps both pages at the same instant
+while the guest runs. Unfreeze returns to live readings. Registers shows
+the current ARM register bank, the raw R15, next PC and condition flags.
+Use Overview to return. Closing the inspector stops sampling.
+
+M/s counts millions of guest instruction slots per second. The percentage
+counts slots in generated ARM code. FPS counts emulated frames, including
+unchanged frames. Blocks counts compilations. File traffic combines HostFS
+and Shared. The last file call shows the operation without the filename.
+HDD counts 512-byte sectors. TX, RX and Drop count network packets. Errors
+show the filing system count and latest code, network and plotting errors.
 
 Machines
 

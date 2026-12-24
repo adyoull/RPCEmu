@@ -98,9 +98,19 @@ int share_rename(ShareDisc disc,const char *path,const char *dest)
     if(!can_write(disc) || !*path || !*dest) return PROTECTED;
     return status(_swix(OS_FSControl,_INR(0,2),25,p,q));
 }
-int share_space(ShareDisc disc,uint32_t *avail,uint32_t *total)
+int share_space(ShareDisc disc,uint64_t *avail,uint64_t *total)
 {
-    return status(_swix(OS_FSControl,_INR(0,1)|_OUT(0)|_OUT(2),49,ROOT,avail,total));
+    uint32_t a,t,ah,th;
+    if(!_swix(OS_FSControl,_INR(0,1)|_OUT(0)|_OUT(1)|_OUT(3)|_OUT(4),
+              55,ROOT,&a,&ah,&t,&th)){
+        *avail=((uint64_t)ah<<32)|a;
+        *total=((uint64_t)th<<32)|t;
+        return 0;
+    }
+    /* Older host filing systems can still supply 32-bit values. */
+    int err=status(_swix(OS_FSControl,_INR(0,1)|_OUT(0)|_OUT(2),49,ROOT,&a,&t));
+    if(!err){*avail=a;*total=t;}
+    return err;
 }
 #else
 /* Linux regression fixture. Never enable writes. Resolve each component
@@ -256,5 +266,5 @@ int share_extent(ShareDisc disc,int file,unsigned *size,int setting)
 }
 int share_change(ShareDisc disc,const char *path,unsigned reason,Catalogue *c){return PROTECTED;}
 int share_rename(ShareDisc disc,const char *path,const char *dest){return PROTECTED;}
-int share_space(ShareDisc disc,uint32_t *avail,uint32_t *total){*avail=*total=0;return 0;}
+int share_space(ShareDisc disc,uint64_t *avail,uint64_t *total){*avail=*total=0;return 0;}
 #endif

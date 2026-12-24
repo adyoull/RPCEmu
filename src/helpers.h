@@ -7,10 +7,13 @@ static unsigned current_mask(void){
     if(_kernel_swi(chunk+25,&r,&r) || r.r[0]<1 || r.r[0]>3)return 0;
     return 1u<<r.r[0];
 }
-static void lane_signal(Lane *p,unsigned value){
-    signal_word(&p->state,value);
+static void lane_wake(Lane *p){
     _kernel_swi_regs r={{(int)&p->state,1}};
     _kernel_swi(chunk+4,&r,&r);
+}
+static void lane_signal(Lane *p,unsigned value){
+    signal_word(&p->state,value);
+    lane_wake(p);
 }
 static void lane_wait(Lane *p,unsigned expected){
     _kernel_swi_regs r={{(int)&p->state,expected,0,0}};
@@ -18,13 +21,17 @@ static void lane_wait(Lane *p,unsigned expected){
 }
 static void lane_join(unsigned i){
     Lane *p=&rpc_pool.lane[i];
-    while(observe(&p->state)==1)lane_wait(p,1);
+    /* A small video band may finish while the guest draws its half.
+     * Keep the existing blocking wait for any longer operation. */
+    for(unsigned n=0;n<16;n++)if(observe(&p->state)==LANE_IDLE)return;
+    if(lane_request_join(p))
+        while(observe(&p->state)==LANE_JOIN)lane_wait(p,LANE_JOIN);
 }
 static int lane_submit(unsigned i,LaneWork work){
     Lane *p=&rpc_pool.lane[i];
     if(!p->handle || observe(&p->state))return 0;
     p->work=work;
-    lane_signal(p,1);
+    lane_signal(p,LANE_RUN);
     return 1;
 }
 extern unsigned helper_entry(unsigned);
@@ -35,11 +42,11 @@ unsigned rpc_helper(unsigned index){
     for(;;){
         unsigned state=observe(&p->state);
         if(!state){lane_wait(p,0);continue;}
-        if(state!=1)return 0;
+        if(state!=LANE_RUN && state!=LANE_JOIN)return 0;
         p->work();
         __atomic_fetch_or(&p->cores,current_mask(),__ATOMIC_RELAXED);
         __atomic_fetch_add(&p->tasks,1,__ATOMIC_RELAXED);
-        lane_signal(p,0);
+        if(lane_complete(p))lane_wake(p);
     }
 }
 static void helpers_start(void){
@@ -62,7 +69,7 @@ static void helpers_stop(void){
     /* MWC_TaskExit is the final barrier, including on a worker fault. */
     for(unsigned i=0;i<LANES;i++){
         Lane *p=&rpc_pool.lane[i];
-        if(p->handle && !observe(&p->state))lane_signal(p,2);
+        if(p->handle && !observe(&p->state))lane_signal(p,LANE_STOP);
     }
 }
 static int helper_failed(void){

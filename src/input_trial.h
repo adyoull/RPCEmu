@@ -7,8 +7,8 @@
 static void host_input(uint64_t slots) {
     /* Use guest F12, catalogue the share, then read its welcome file. */
     static const char keys[]="abcdefghijklmnopqrstuvwxyz :$.\n";
-    static const unsigned char code[]={65,99,82,50,34,67,83,84,37,69,70,86,101,
-        85,54,55,16,51,81,35,53,100,33,66,68,97,98,72,18,103,73};
+    static const unsigned char code[]={65,100,82,50,34,67,83,84,37,69,70,86,101,
+        85,54,55,16,51,81,35,53,99,33,66,68,97,98,72,18,103,73};
     unsigned char state[128]={0};
     if(slots<540000000 || slots%2000000)return;
     if(slots%4000000){release_input();return;}

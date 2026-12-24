@@ -14,6 +14,8 @@ with TemporaryDirectory() as t:
     assert 'ROM must be' in run(rom,'1',good=False)
     rom.write_bytes(struct.pack('<II',0xe2800001,0xeafffffd).ljust(2**21,b'\0'))
     loops=run(rom,'1','-','2','32','loops')
+    assert 'PASS 3648 graphics, short transfers and branch chains' in loops
+    assert 'PASS 1024 palette merges and 72 indexed loads' in loops
     assert 'PASS 64 copy loops vs interpreter' in loops and 'PASS 24 legacy loads' in loops
     assert 'PASS 128 fills, 16 high addresses, 24 rejected fills, 2 timer waits' in loops
     assert 'PASS low and high data map comparisons' in loops

@@ -162,9 +162,9 @@ MWC-Lab.zip belongs to the original 0.9.5 test set and is optional.
 - **CoreTest.zip** contains a local queue test and optional discovery-only CoreManager. Leave the module unloaded on your everyday system.
 - **MWC-Lab.zip** contains an experimental !CoreTest and command-line MWCProbe for a disposable setup. Keep it separate from the ordinary !CoreTest. It needs the runtime modules listed in [the lab guide](MWCLab.txt). It cannot run a worker without a compatible provider. The emulator does not use it.
 
-Only the primary CPU core and software presentation are enabled in !RPCEmu. No !Cores installation, boot change, disc driver, GPU or second display is required. Secondary-core RPCEmu, GPU acceleration, direct HDMI control and sound remain unavailable.
+The default configuration runs on the primary CPU core. MWC is optional.
 
-## Speed settings in 2.0.0.61
+## Speed settings
 
 Native trial supports data-processing operations with immediate and
 register-controlled shifts, including add with carry, subtract with borrow
@@ -178,13 +178,11 @@ Use .49 or later for Native trial. Earlier experimental builds used an
 incorrect page-map offset for translated word loads. This could crash
 the emulator or read the wrong data. The interpreter was unaffected.
 
-**Timed** is the default. **Unlimited** removes the slot limit. **Timed + idle** responds to the guest Portable_Idle SWI and resumes when an interrupt is pending. It helps only when the guest issues that SWI. **Native trial** runs at Unlimited speed and compiles supported 26-bit and 32-bit arithmetic, load and store blocks after 32 visits. It also recognises counted LDMIA/STMIA copies. It generates one reusable copy routine per supported transfer width. Only already mapped, aligned transfers within the checked pages use these routines. Conditional exits and branches between blocks use a dispatcher limited to the current 200-slot interval. Use disposable media for this experimental mode. Returning to Timed or Unlimited disables native translation.
+**Timed** is the default. **Unlimited** removes the slot limit. **Timed + idle** responds to the guest Portable_Idle SWI and resumes when an interrupt is pending. It helps only when the guest issues that SWI. **Native trial** runs at Unlimited speed. It translates frequently visited 26-bit and 32-bit blocks of up to 32 instructions. It supports calls, returns, stack transfers and branches between blocks. A block must fit the remaining part of the current 200-slot interval. For details see DEVELOPMENT.md.
 
-Native trial compiles ordinary LDM and STM transfers of at least five words after eight eligible uses of a register list and direction. Increment and decrement, before and after, use the same routines. PC loads preserve the current mode. Transfers that cross a page or could require a device, fault or bank change go through the interpreter.
+Unmapped and unaligned transfers, device accesses and transfers that would cross a page in one LDM or STM return to the interpreter. The copy, fill and timer optimisations still apply when the corresponding loop reaches the interpreter. Use disposable media for this experimental mode. Selecting Timed or Unlimited disables native translation.
 
-BenchData timer_wait counts idempotent timer polling slots. fill and fill_bytes count the paired native fill loop. BenchData linked counts slots in register-resident arithmetic loops and linked_calls counts entries into these routines. These are included in the native total.
-
-BenchData counts completed native multiple-register instructions in ldm and stm. multi_words counts their 32-bit words including PC. The dedicated copy loop remains separate. BenchData records stores (executed native STR and STRB instructions, including successful writes before a later exit), direct_loads (unconditional loads in fully completed native blocks), copy_slots (guest instructions run in copy routines) and copy_bytes (bytes copied by these routines). These cumulative 32-bit counters can wrap. BenchData also includes cumulative host clock reads, partial plots, decoded slots, translated slots, compiled blocks, idle calls and host disc read requests. The time in outside_cs is the longest interval spent waiting for Wimp_Poll or Wimp_PollIdle to return. Benchmark runs do not sample the physical keyboard, use HostFS or mount a disc. Compare equal ROMs, slot counts, PCs and final frame hashes.
+BenchData's native count includes translated blocks. The individual load, store and linked-loop counters cover older paths only. The 32-bit counters can wrap. Compare fixed-slot Probe checkpoints with the interpreter using the same ROM, model and memory. Desktop runs follow the host clock, so the last screen update can occur at a different slot.
 
 ## Performance on the Pi 4
 

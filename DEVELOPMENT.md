@@ -1,3 +1,19 @@
+## 2.0.0.74 on the Pi 4
+
+Use Native trial for the ARM-to-ARM recompiler. Enable Use NEON for supported 32-bit scanouts. Enable Use multicore before starting a guest to request MWC workers. No custom ROM is required. Without MWC, the same CPU and video paths run on core 0.
+
+### Execution and timing
+
+* Native caches 1,024 decoded entries, with up to 64 instructions per entry. The long-loop hint is a guest address range. A fresh lookup checks the mapping, instruction words, execution mode and remaining instruction budget. Fall-through links never cross a page without another fetch. This is bounded dispatch, with fallback to the interpreter.
+* Register-resident straight-line code can use an invariant aligned word. Both memory maps must permit the access before any write. An alias of the instructions being executed exits to the checked decoder. The next block is validated again. Plain MUL supports predicates. Other multiply forms and legacy register hazards stay in the interpreter.
+* The compilation worker reads a private decoded snapshot. A completed job is installed only into the corresponding generation of the cache. Instruction synchronisation is performed on the executing thread. The guest can continue decoding while one job is in progress.
+* The video worker and the guest split sufficiently large 8-bit or identity-palette 32-bit frames. The compiler can take a second group of scanlines while idle. DMA and palette sources stay fixed until both workers finish. Cursor composition, Wimp drawing and HostFS operations cannot race a frame conversion. MWC chooses worker placement. Jobs can migrate and low activity need not engage all cores.
+* Unlimited and Native use elapsed monotonic time with a short interpolation interval. IOMD receives file wait time separately with an opportunity to acknowledge each interrupt. Very long stalls can be dropped. Timed and Timed + idle retain their fixed scheduling. Pausing, resuming and switching speeds rebase the clock.
+
+### Verification
+
+Run `make check pi4 core` with GCCSDK installed. `build/probe ROM 1 - 2 32 loops` tests the portable decoder. The same arguments with the Pi Probe exercise generated A32 instructions. The desktop application contains no embedded ROM or ROMark copy. Its benchmark logs include core masks (bit n represents core n), helper jobs, split frames, installed background blocks, straight-line slots and host/guest time. Counts describe work, not CPU utilisation.
+
 # Extended 2.0.0 native trial
 
 The upstream tag v2.0.0 resolves to d5de48c52aae511a8ed160b2f25b744e2616c912. The selected upstream source blobs from the tar archive matched their Git tree object IDs. The Wimp application uses NRPX$Dir to avoid changing the earlier NRPC$Dir binding. The podule loader builds one EASI card and retains the native 0.9.5 port's IOC hooks. Desktop dynamic module loading is excluded. Guest firmware and disc files are not packaged.
@@ -242,3 +258,84 @@ then queries the saved IDs from a callback after the cleanup handler.
 The changes were tested in the isolated Pi4-Studio lab with AreaTest,
 Probe ramcheck, loops and neonscan, HostCheck, NetCheck and the Wimp
 machine and pointer checks. Use real hardware for speed comparisons.
+
+### RISC OS 5 installer
+
+The Pi application links Mbed TLS 3.6.8 and the inflate components of
+zlib 1.4. On first build, prepare_tls.py retrieves the source archives
+and checks their SHA-256 values. For an offline build set
+RPCEMU_TLS_ARCHIVE and RPCEMU_ZLIB_ARCHIVE to the corresponding local
+tar.bz2 and tar.gz paths. The installer uses the RISC OS host's Internet
+stack, CryptRandom and !CaCertificates. Guest NAT is independent.
+
+Run `make check-os5` on Linux with the zlib development package installed.
+The test generates synthetic files and performs no downloads. To test
+official archives in a disposable working directory, run the absolute
+path to build/os5check with a fixture directory and 0 (stable) or 1
+(development). The directory needs riscpc.html, common.html and the ZIPs
+those pages advertise. The test creates a machine named Five. Never run
+it in an existing application directory.
+
+On RISC OS, use a disposable new machine first. Check the file type of
+HostFS.!Boot.!Run, try a ROM-only update with a marker in HostFS and
+then install HardDisc4 and check the marker in OS5SaveNN.HostFS. Test
+cancellation and an unavailable network before using a personal machine.
+
+## Native trial block translator
+
+Integrated in 2.0.0.97 from Andrew Youll's contributions to riscosbits/RPCEmu.
+PR #1 corrects signed multiply-accumulate on GCCSDK 4.7.4. PR #2 reduces the
+cost of TLB maintenance and timer reads. PR #3 adds the translator below.
+
+src/translate.h replaces loop entry with whole basic blocks. A block starts
+wherever control arrives, or after an instruction the interpreter handled,
+and is translated once it has been visited a few times. It covers up to 32 instructions of
+one guest page: data processing, multiplies, word, byte and halfword
+transfers, LDM and STM, B, BL, computed jumps and returns, and MRS and MSR
+in 32-bit modes when the mode stays the same. SWI, exception returns,
+coprocessor instructions, S-bit transfers and unusual forms stop the block
+before that instruction, and the interpreter runs it.
+
+The timing model is unchanged. A block runs only if all of it fits the rest
+of the 200-slot interval, so devices see the same slots as before and a
+Native trial run must match the interpreter exactly.
+
+- Guest register changes are written to arm.reg at once. An access that is
+  unaligned, crosses a page in LDM or STM, or has no direct mapping leaves
+  the block with exact state, before the instruction.
+- A RAM page that holds translated code has no direct write mapping at any
+  virtual address. vwadd() asks tr_may_map() first. Every other write goes
+  through mem_phys_write32 or mem_phys_write8, which call tr_written(). Data
+  beside code stays writable. Changing a translated word drops the page.
+- Blocks link directly only within one page. Jumps between pages use a small
+  table that is emptied by any TLB flush or purge.
+- Linking changes a data word that the block jumps through, never code. Each
+  block needs one OS_SynchroniseCodeAreas call.
+- The copy, fill and timer loops keep their own handling. Older loop blocks
+  run only in the self-tests, which clear tr_enabled, so BenchData no longer
+  counts loads, stores and linked loops separately. native still counts all.
+- The tables and a 2 MB code cache add about 3.4 MB to the 88 MB slot.
+
+The emitted code is plain ARM with no VFP or NEON. The source is C99 for
+GCCSDK GCC 4.7.4.
+
+**Probe ROM 1 - 2 32 loops** also compares random programs with the
+interpreter: every translated class, 26-bit and 32-bit modes, page crossings
+and programs that change their own code. **Probe ROM 300 - 2 32 native** boots
+a ROM through the translator. Its checkpoints must equal those of
+**Probe ROM 300 - 2 32**.
+
+## 2.0.0.98 - stores to data beside translated instructions
+
+The direct page mapping remains disabled. After a permitted store to a
+non-code word in RAM, the translator can remember that one aligned virtual
+address and host offset for STR. The four runtime tags preserve the original
+user and privileged write permissions. No entry is granted for a translated
+instruction, unaligned address, device or DRAM scanout configuration.
+Map changes, resets, and invalidations discard the entry. When compiling
+another block the translator also checks the physical host word for overlap
+so a second virtual mapping cannot bypass code protection.
+
+Run Probe with the loops option to check same-page stores, privilege tags,
+purges, aliases and a code change. The random interpreter comparison
+runs after this test.

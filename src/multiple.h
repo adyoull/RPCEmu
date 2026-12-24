@@ -92,6 +92,26 @@ static int multi_run(uint32_t w,uint32_t addr,uint32_t wb,unsigned bytes){
     uintptr_t base=load?vraddrl[addr>>12]:vwaddrl[addr>>12];
     if(base&(load?1:3))return 0;
     uint32_t *mem=(uint32_t *)(base+addr);
+    /* A short list is cheaper to gather directly than to compile and call.
+     * Both maps have been checked for the entire span. The base cannot
+     * alias a writeback destination. Visit registers in ascending order. */
+    if(bytes<=16 && !(w&0x8000)){
+        unsigned first=__builtin_ctz(mask),last=31-__builtin_clz(mask);
+        unsigned end=(bytes>>2)-1;
+        if(load){
+            arm.reg[first]=mem[0];
+            if(end>1)arm.reg[__builtin_ctz(mask&(mask-1))]=mem[1];
+            if(end>2)arm.reg[31-__builtin_clz(mask^(1u<<last))]=mem[2];
+            arm.reg[last]=mem[end];
+        }else{
+            mem[0]=arm.reg[first];
+            if(end>1)mem[1]=arm.reg[__builtin_ctz(mask&(mask-1))];
+            if(end>2)mem[2]=arm.reg[31-__builtin_clz(mask^(1u<<last))];
+            mem[end]=arm.reg[last];
+        }
+        if(w&(1u<<21))arm.reg[rn]=wb;
+        return 1;
+    }
     /* No code is held across this operation. The next instruction is
      * fetched afresh and loop_lookup revalidates any affected blocks. */
 #ifdef __riscos__

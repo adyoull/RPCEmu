@@ -146,8 +146,7 @@ rpcemu_start(void)
 
         initcodeblocks();
         iso_init();
-        if (config.cdromtype == 2) /* ISO */
-                iso_open(config.isoname);
+        /* The front end has already validated and opened any ISO. */
         
 
 	/* Other components are initialised in the same way as the hardware

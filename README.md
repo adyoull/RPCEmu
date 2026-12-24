@@ -1,6 +1,6 @@
 # RPCEmu for RISC OS on Raspberry Pi 4
 
-This native port of RPCEmu Extended runs a Risc PC in a window or full screen on a Raspberry Pi 4 running RISC OS. Supply your own Risc PC ROM. The download contains no guest firmware or disc image.
+This native port of RPCEmu Extended runs a Risc PC in a window or full screen on a Raspberry Pi 4 running RISC OS. Use the built-in RISC OS 5 installer or supply a Risc PC ROM. The download contains no guest firmware or disc image.
 
 [Download RPCEmu.zip](https://github.com/riscosbits/RPCEmu/releases/latest/download/RPCEmu.zip) | [Setup guide (PDF)](docs/RPCEmu-Setup-Guide.pdf) | [All releases](https://github.com/riscosbits/RPCEmu/releases)
 
@@ -20,7 +20,7 @@ The 2.0.0.69 Pi release adds the second HostFS drive from Andrew Timmins' Extend
 
 The 2.0.0.68 memory layout is retained. The 88 MB Wimp slot holds the program and its working memory. Guest RAM and VRAM are allocated separately when the machine starts. The licence files are in !RPCEmu.Licences. The release includes the matching RPCEmu-source.zip archive.
 
-The experimental Native trial speed setting translates selected byte and word loads and stores in both ARM modes. For eligible arithmetic loops it keeps values in native registers across bounded iterations. It generates reusable ARM routines for common multiple-register transfers, including stack saves and ordinary returns. It recognises certain paired register fills and repeated reads of a stationary IOMD timer. It also translates counted register-block copies using guarded read and write mappings. The ordinary interpreter handles unsupported instructions and exceptions. It also handles plain ARM multiplication and consecutive blocks of up to 64 instructions. Native trial and Unlimited use the host clock. Timed modes keep their fixed schedules.
+The experimental Native trial speed setting translates frequently used blocks of up to 32 guest instructions into ARM code. It works in 26-bit and 32-bit modes and handles arithmetic, multiplication, memory transfers, calls and returns. It can link blocks on the same page. The interpreter handles exceptions, device accesses and unsupported instructions. Native trial and Unlimited use the host clock. Timed modes keep their fixed schedules.
 
 The VRAM selector offers 2 MB (default) and 8 MB. Selecting 8 MB enables an in-memory VRAM detection fix for the tested 4.02 ROM (CRC32 A761D9A3). See [the Pi guide](https://github.com/riscosbits/RPCEmu/blob/main/PI4.md) for the boot steps for 3.71, 4.02, 4.39 Adjust, 5.30 and 6.16 Select 5i2. The ROM field also accepts RISC OS Squash files with a 12-bit block-mode stream. The emulator decompresses directly into guest ROM memory without writing an unpacked copy. IOMD timer reads now track completed 200-slot blocks, so tight timer waits in older ROMs advance between periodic device updates. Previous timing measurements are historical.
 
@@ -31,8 +31,8 @@ This experimental AArch32 Wimp application combines [Andrew Timmins' v2.0.0 sour
 When updating from an older release, quit RPCEmu and keep **!Run** and **!RunImage** together. The launcher now starts **!RunImage**. Preserve your Machines, CMOS, Modules, HostFS and Shared folders and your LastVM file. Use the NEON and multicore options in Choices.
 
 1. Extract RPCEmu.zip from the release using a RISC OS archive utility. Keep this copy separate from older !RPCEmu applications.
-2. Double-click !RPCEmu and drop a trusted raw Risc PC ROM on the ROM field. Start with StrongARM, 32 MB, 30 Hz and no disc. The reference ROM is RISC OS 5.30. No firmware is included.
-3. Look for HostFS on the guest iconbar. Shift double-click the running application's directory on the **host** and copy a file named Notes into HostFS alongside Welcome. Open or refresh HostFS on the **guest**. A text file can be checked with F12 and `Type HostFS::HostFS.$.Notes`. The full controls and restrictions are in [!Help](Help.txt).
+2. Double-click !RPCEmu. In Choices, select a machine or choose **New...** and give it a name. Use **Install OS 5...** or drop a trusted Risc PC ROM on the ROM field. **Install HardDisc4** replaces the private HostFS drive, so untick it to keep existing files in place.
+3. Look for HostFS on the guest iconbar. On the **host**, open !RPCEmu with Shift-double-click. Copy a file named Notes into Machines.MyRPC.HostFS, substituting your machine name for MyRPC. For Default, use the top-level HostFS folder. Open or refresh HostFS on the **guest**. A text file can be checked with F12 and `Type HostFS::HostFS.$.Notes`. The full controls and restrictions are in [!Help](Help.txt).
 
 Click inside the display to capture input. Press Alt+F to toggle full screen. Press Ctrl+End or Alt+Enter to release it. The default window tracks the guest pixel dimensions and provides scrollbars when necessary. Full screen fits the image to the selected display. With [ScreenExt](PI4.md#screenext) active, Alt+F defaults to HDMI1 and Ctrl+End leaves the guest visible there.
 
@@ -58,7 +58,7 @@ The Window field defaults to **1:1 pixels**. Select **Fit window** for aspect-pr
 
 ## Build the application
 
-Use GNU Make, Python 3.11+, GCCSDK GCC 4.7.4, its binutils and elf2aif under Linux. CROSS defaults to `$HOME/gccsdk/cross/bin/arm-unknown-riscos-`. Run `make -j4 app` from a clean source directory. Extract `build/NativeRPC.zip` on RISC OS to preserve file types.
+Use GNU Make, Python 3.11+, GCCSDK GCC 4.7.4, its binutils and elf2aif under Linux. CROSS defaults to `$HOME/gccsdk/cross/bin/arm-unknown-riscos-`. Run `make -j4 app` from a clean source directory. The build downloads and verifies Mbed TLS and zlib. For offline builds, point `RPCEMU_TLS_ARCHIVE` and `RPCEMU_ZLIB_ARCHIVE` at the archives specified in prepare_tls.py. Extract `build/NativeRPC.zip` on RISC OS to preserve file types.
 
 **ADFS HDD images are writable by default**, including those in existing machine settings. Use a backup copy or tick **Read only** before starting. Leave **Allow HostFS writes** unticked until you are prepared to let the guest change and delete the contents of its HostFS folder. The tick box manages the selected machine's AllowWrite file. Only use a private local directory, free of links or mounts to other locations, with trusted guest software. The emulator is not a security sandbox.
 

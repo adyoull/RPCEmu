@@ -212,7 +212,18 @@ int mem_is_timer_page(uint32_t addr)
            writemembcache2==0x03200000;
 }
 
+/* Next ring slot to fill, and how many slots can be in use. */
 static int vraddrlpos[2], vwaddrlpos[2];
+int vaddr_used = VADDR_RING_SIZE;
+
+/* Every ring entry has just been cleared: start again from the first slot. */
+void
+mem_vaddr_restart(void)
+{
+	vraddrlpos[0] = vraddrlpos[1] = 0;
+	vwaddrlpos[0] = vwaddrlpos[1] = 0;
+	vaddr_used = 0;
+}
 
 /**
  * Initialise memory (called only once on program startup)
@@ -300,6 +311,7 @@ mem_reset(uint32_t ramsize, uint32_t vram_size)
     ramb1 = (uint8_t *)ram1;
     vramb = (uint8_t *)vram;
     memset(ram00, 0, ramsize);
+    tr_reset();
     if (upper) memset(ram1, 0, upper);
 
 	vraddrlpos[0] = vraddrlpos[1] = 0;
@@ -443,6 +455,9 @@ vradd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 		vraddrls[privileged][pos] = a >> 12;
 		map[a >> 12] = (uintptr_t) v;
 		vraddrphys[privileged][pos] = p;
+		if (pos >= vaddr_used) {
+			vaddr_used = pos + 1;
+		}
 		vraddrlpos[privileged] = (pos + 1) & (VADDR_RING_SIZE - 1);
 	}
 
@@ -466,6 +481,12 @@ vwadd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 	   is installed. */
 	cacheclearpage(a >> 12);
 
+	/* A page holding translated code keeps taking the slow path, so each
+	   write to it is seen. */
+	if (!tr_may_map((uintptr_t) v + (a & ~0xfffu), a, perm)) {
+		return;
+	}
+
 	for (privileged = 0; privileged < 2; privileged++) {
 		uintptr_t *map = mem_write_map(privileged);
 		const uint8_t bit = privileged ? TLB_PERM_PRIV_W : TLB_PERM_USER_W;
@@ -482,6 +503,9 @@ vwadd(uint32_t a, const void *v, uint32_t f, uint32_t p)
 		vwaddrls[privileged][pos] = a >> 12;
 		map[a >> 12] = (uintptr_t) v;
 		vwaddrphys[privileged][pos] = p;
+		if (pos >= vaddr_used) {
+			vaddr_used = pos + 1;
+		}
 		vwaddrlpos[privileged] = (pos + 1) & (VADDR_RING_SIZE - 1);
 	}
 }
@@ -1338,6 +1362,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x12000000:
 	case 0x13000000:
 		ram00[(addr & mem_rammask) >> 2] = val;
+		if (tr_pages) {
+			tr_written(&ram00[(addr & mem_rammask) >> 2]);
+		}
 		/* In 0MB VRAM modes allow up to 4MB of writes to DRAM video data to update the dirty buffer */
 		if ((mem_vrammask == 0) && ((addr & 0xffc00000) == (iomd.vidstart & 0xffc00000))) {
 			dirtybuffer[(addr & mem_rammask) >> 12] = 1;
@@ -1349,6 +1376,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x16000000:
 	case 0x17000000:
 		ram01[(addr & mem_rammask) >> 2] = val;
+		if (tr_pages) {
+			tr_written(&ram01[(addr & mem_rammask) >> 2]);
+		}
 		return;
 
 	case 0x18000000: /* SIMM 1 bank 0 */
@@ -1361,6 +1391,9 @@ mem_phys_write32(uint32_t addr, uint32_t val)
 	case 0x1f000000:
 		if (ram1 != NULL) {
 			ram1[(addr & 0x7ffffff) >> 2] = val;
+			if (tr_pages) {
+				tr_written(&ram1[(addr & 0x7ffffff) >> 2]);
+			}
 		}
 		return;
 
@@ -1504,6 +1537,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 		addr ^= 3;
 #endif
 		ramb00[addr & mem_rammask] = val;
+		if (tr_pages) {
+			tr_written(&ramb00[addr & mem_rammask]);
+		}
 		/* In 0MB VRAM modes allow up to 4MB of writes to DRAM video data to update the dirty buffer */
 		if ((mem_vrammask == 0) && ((addr & 0xffc00000) == (iomd.vidstart & 0xffc00000))) {
 			dirtybuffer[(addr & mem_rammask) >> 12] = 1;
@@ -1518,6 +1554,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 		addr ^= 3;
 #endif
 		ramb01[addr & mem_rammask] = val;
+		if (tr_pages) {
+			tr_written(&ramb01[addr & mem_rammask]);
+		}
 		return;
 
 	case 0x18000000: /* SIMM 1 bank 0 */
@@ -1533,6 +1572,9 @@ mem_phys_write8(uint32_t addr, uint8_t val)
 			addr ^= 3;
 #endif
 			ramb1[addr & 0x7ffffff] = val;
+			if (tr_pages) {
+				tr_written(&ramb1[addr & 0x7ffffff]);
+			}
 		}
 		return;
 

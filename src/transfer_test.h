@@ -136,7 +136,7 @@ static int load_test(unsigned area){
 #endif
     }
     vraddrl[page]=original;
-    uint32_t reject[]={0xe4b12004,0xe5b12004,0xe4911004,0xe591f000,0xe59f1000};
+    uint32_t reject[]={0xe4b12004,0xe5b11004,0xe4911004,0xe591f000,0xe59f1000};
     for(unsigned i=0;i<5;i++)if(decode_loop(&b,reject+i,1))return 29;
     printf("PASS %u legacy loads vs interpreter and eight fallback cases\n",runs);
     return 0;

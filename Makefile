@@ -31,6 +31,7 @@ build/hostfsprivate.ffa: guest/hostfsfiler.s
 	$(CROSS)as --defsym HOSTFS_PRIVATE_ONLY=1 -o build/hostfsprivate.o $<
 	$(CROSS)ld -e 0 --section-start .text=0 -o build/hostfsprivate.elf build/hostfsprivate.o
 	$(CROSS)objcopy -O binary -j .text build/hostfsprivate.elf $@
+build/hostfs.ffa build/hostfsfiler.ffa build/hostfsprivate.ffa: guest/label_errors.s
 build/version.inc: guest/EtherVersion.txt guest/version.py
 	@mkdir -p build
 	python3 guest/version.py
@@ -49,8 +50,23 @@ build/pi4/neon.o: src/neon.s
 build/pi4/%.o: src/%.c Makefile
 	@mkdir -p $(@D)
 	@$(CROSS)gcc $(OPTIONS) $(PI_FLAGS) -DRPCEMU_NEON_SWITCH -Wall -c $< -o $@
-build/pi4/!RunImage,ff8: $(PI_UNITS) build/pi4/wimp.o
-	$(CROSS)gcc $(PI_FLAGS) -static -Wl,--gc-sections -o $@.elf $^ -lm
+# The host downloader is linked only into the Pi 4 desktop application.
+TLS = build/mbedtls-3.6.8
+ZLIB = build/zlib-1.4
+INFLATE = adler32 crc32 inflate inftrees inffast zutil
+ZOBJECTS = $(addprefix $(ZLIB)/,$(addsuffix .o,$(INFLATE)))
+TLS_FLAGS = -DMBEDTLS_USER_CONFIG_FILE=\"mbedtls/riscos.h\"
+$(TLS)/.built: prepare_tls.py Makefile
+	python3 -B prepare_tls.py
+	$(MAKE) -C $(TLS)/library CC=$(CROSS)gcc AR=$(CROSS)ar CFLAGS='-O2 -std=gnu99 $(PI_FLAGS) -ffunction-sections -fdata-sections $(TLS_FLAGS)'
+	touch $@
+$(ZOBJECTS): $(ZLIB)/%.o: $(TLS)/.built
+	$(CROSS)gcc $(PI_FLAGS) -O2 -std=gnu99 -ffunction-sections -fdata-sections -I$(ZLIB) -c $(ZLIB)/$*.c -o $@
+build/pi4/os5.o: OPTIONS += -I$(ZLIB)
+build/pi4/os5.o build/pi4/os5https.o: $(TLS)/.built
+build/pi4/os5https.o: OPTIONS += -I$(TLS)/include $(TLS_FLAGS)
+build/pi4/!RunImage,ff8: $(PI_UNITS) build/pi4/wimp.o build/pi4/os5.o build/pi4/os5https.o $(ZOBJECTS)
+	$(CROSS)gcc $(PI_FLAGS) -static -Wl,--gc-sections -o $@.elf $^ -L$(TLS)/library -lmbedtls -lmbedx509 -lmbedcrypto -lm
 	$(dir $(CROSS))elf2aif $@.elf $@
 # Standalone, bounded trials. These objects never enter the normal app.
 build/mwc/%.o: src/%.c Makefile
@@ -97,6 +113,8 @@ build/worker: tests/worker.c core/worker.c core/worker.h core/queue.h core/provi
 build/input: tests/input.c src/input.h src/keyboard.h
 	@mkdir -p build
 	gcc -std=c99 -O2 -Wall -Wextra -Werror -Isrc $< -o $@
+build/cdcheck: tests/cdcheck.c $(filter-out build/host/probe.o,$(HOST))
+	gcc -std=gnu99 -O2 -Wall -DRPCEMU_NO_DEBUGGER -Isrc -Wl,--gc-sections -o $@ $^ -lm
 build/idewrite: tests/idewrite.c $(filter-out build/host/probe.o,$(HOST))
 	gcc -std=gnu99 -O2 -Wall -DRPCEMU_NO_DEBUGGER -Isrc -Wl,--gc-sections -o $@ $^ -lm
 build/reglist: tests/reglist.c $(filter-out build/host/probe.o,$(HOST))
@@ -124,13 +142,25 @@ build/profiles: tests/profiles.c src/profile.h src/profile.c src/share.h src/sha
 build/coreselect: tests/coreselect.c src/mwc_job.h core/provider.h
 	@mkdir -p build
 	gcc -std=gnu99 -Wall -Wno-pointer-to-int-cast -O2 $< -o $@
-build/exchange: tests/exchange.c src/exchange.h
+build/exchange: tests/exchange.c src/exchange.h src/lanes.h
 	@mkdir -p build
 	gcc -std=gnu11 -Wall -Wextra -O2 -pthread $< -o $@
 build/clockcheck: tests/clockcheck.c src/clock_follow.h
 	@mkdir -p build
 	gcc -std=gnu11 -O2 -Isrc $< -o $@
-check: build/clockcheck build/exchange build/coreselect build/vram402 build/idewrite build/reglist build/accesscheck build/netcheck build/profiles build/hostcheck build/stress build/threadprobe build/geometry build/worker build/input host
+.PHONY: check-os5
+HOST_ZLIB ?= -lz
+check-os5: build/os5check
+	python3 -B tests/os5check.py $<
+build/os5check: tests/os5.c src/os5.c src/profile.c src/os5.h src/profile.h
+	@mkdir -p build
+	gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc $(filter %.c,$^) -Wl,--wrap=rename $(HOST_ZLIB) -o $@
+build/inspector: tests/inspector.c src/inspector.h
+	@mkdir -p build
+	gcc -std=c99 -O2 -Wall -Wextra -Werror -Isrc $< -o $@
+check: build/cdcheck build/inspector build/clockcheck build/exchange build/coreselect build/vram402 build/idewrite build/reglist build/accesscheck build/netcheck build/profiles build/hostcheck build/stress build/threadprobe build/geometry build/worker build/input host
+	python3 -B tests/iso.py build/cdcheck
+	./build/inspector
 	./build/clockcheck
 	timeout 40 ./build/exchange
 	@for scenario in absent old level none refused fault; do ./build/coreselect $$scenario || exit 1; done

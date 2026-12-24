@@ -32,8 +32,20 @@ static void collect_block(void){
     if(e->muls)mul_blocks++;
 }
 static void queue_block(Loop *b,NativeLoop *e){
-    if(lane_enabled(COMPILE_LANE) && !staging.pending){
-        staging.block=*b;
+    if(lane_enabled(COMPILE_LANE)){
+        /* A busy helper owns the snapshot. Run decoded this time and
+         * retry on the next visit instead of stalling the guest to emit. */
+        if(staging.pending){b->seen=31;return;}
+        /* Emitters only inspect decoded operations and metadata. Leave
+         * the validation words in the guest-owned cache. */
+        Loop *snapshot=&staging.block;
+        snapshot->count=b->count;
+        snapshot->branch=b->branch;
+        snapshot->delta=b->delta;
+        snapshot->stable=b->stable;
+        snapshot->has_store=b->has_store;
+        snapshot->psr_index=b->psr_index;
+        memcpy(snapshot->ops,b->ops,b->count*sizeof b->ops[0]);
         staging.index=b-loops;
         staging.version=e->version;
         staging.pending=rpc_pool.submit(COMPILE_LANE,compile_snapshot);

@@ -82,7 +82,7 @@ static int store_test(unsigned area){
     }
     if(!store_entry(code[2],0,rom))return 39;
     vwaddrl[page]=original;vwaddrl[page+1]=other;
-    uint32_t reject[]={0xe4a12004,0xe5a12004,0xe4811004,0xe581f000,0xe58f1000,0xe7812013}; /* bit 4 set, not an immediate shift */
+    uint32_t reject[]={0xe4a12004,0xe5a11004,0xe4811004,0xe581f000,0xe58f1000,0xe7812013}; /* bit 4 set, not an immediate shift */
     for(unsigned i=0;i<6;i++)if(decode_loop(&b,reject+i,1))return 36;
     native_enabled=0;
     if(decode_loop(&b,code+1,1))return 37;

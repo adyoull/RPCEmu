@@ -1,3 +1,4 @@
+@ Disc naming adapted from David Ramsden, RPCEmu Extended PR #291.
 	@ ARM constants
 	VBIT = 1 << 28
 	CBIT = 1 << 29
@@ -17,8 +18,6 @@
 	FSControl_AddFS    = 12
 	FSControl_SelectFS = 14
 	FSControl_RemoveFS = 16
-	FSControl_FreeSpace	= 49
-	FSControl_FreeSpace64	= 55
 
 	Service_FSRedeclare = 0x40
 
@@ -72,7 +71,7 @@ title:
 	.string	"RPCEmuHostFS"
 
 help:
-	.string	"RPCEmu HostFS\t0.10 (23 Sep 2014)"
+	.string	"RPCEmu HostFS\t0.11 (30 Oct 2026)"
 
 	.align
 
@@ -86,10 +85,32 @@ table:
 	.int	0
 	.int	command_hostfs_help
 
+	.string	"HostFS_NameDisc"
+	.align
+	.int	command_namedisc
+	.int	0x00010001	@ min 1, max 1
+	.int	command_namedisc_syntax
+	.int	command_namedisc_help
+
+	.string	"HostFS_NameDisk"
+	.align
+	.int	command_namedisc
+	.int	0x00010001	@ min 1, max 1
+	.int	command_namedisc_syntax
+	.int	command_namedisc_help
+
 	.byte	0	@ Table terminator
 
 command_hostfs_help:
 	.string	"*HostFS selects the HostFS filing system\rSyntax: *HostFS"
+	.align
+
+command_namedisc_help:
+	.string	"Changes the name of a HostFS disc\rSyntax: *HostFS_NameDisc <disc name>"
+	.align
+
+command_namedisc_syntax:
+	.string	"Syntax: *HostFS_NameDisc <disc name>"
 	.align
 
 
@@ -138,7 +159,7 @@ init:
 
 	@ Declare filing system
 	mov	r0, #FSControl_AddFS
-	adr	r1, module_start
+	adrl	r1, module_start
 	mov	r2, #(fs_info_block - module_start)
 	mov	r3, r12
 	swi	XOS_FSControl
@@ -217,7 +238,7 @@ final:
 
 	@ Remove filing system
 	mov	r0, #FSControl_RemoveFS
-	adr	r1, fs_name
+	adrl	r1, fs_name
 	swi	XOS_FSControl
 	cmp	pc, #0		@ Clears V (also clears N, Z, and sets C)
 
@@ -232,120 +253,30 @@ final:
 	 *   r0 = reason code
 	 */
 free_routine:
-	cmp	r0, #5
-	addlo	pc, pc, r0, lsl #2
-	ldmfd	sp!, {pc}		@ Reason code >= 5
-	ldmfd	sp!, {pc}		@ 0 - NoOp
-	b	free_get_device_name	@ 1
-	b	free_get_free_space	@ 2
-	b	free_compare_device	@ 3
-	b	free_get_free_space64	@ 4
-
-@ Free supplies its own stack with a return address. Use only scratch
-@ registers while dispatching, including when calling OS_FSControl.
-@ Z set for Shared. Accept a bare name, :disc.$ or FS::disc.$.
-@ Input R4, scratch R4, R5, R7, R8. Preserve R0-R3, R6 and R9.
-free_is_shared:
-    mov r5, r4
-    cmp r4, #0x8000
-    blo 4f
-1:  ldrb r7, [r5], #1
-    cmp r7, #58
-    moveq r4, r5
-    cmp r7, #46
-    beq 2f
-    cmp r7, #32
-    bhi 1b
-2:  adr r5, shared_name
-3:  ldrb r7, [r5], #1
-    ldrb r8, [r4], #1
-    cmp r7, #0
-    beq 5f
-    orr r7, r7, #32
-    orr r8, r8, #32
-    cmp r7, r8
-    beq 3b
-    mov pc, lr
-4:  cmp r4, #0x8000
-    mov pc, lr
-5:  cmp r8, #46
-    cmpne r8, #0
-    mov pc, lr
-
-shared_name:
-    .string "Shared"
-    .align
-free_get_device_name:
-    mov r4, r3
-    bl free_is_shared
-    mov r4, r2
-    adrl r5, fs_name
-    adreq r5, shared_name
-1:  ldrb r7, [r5], #1
-    strb r7, [r4], #1
-    cmp r7, #0
-    bne 1b
-    sub r0, r4, r2
-    ldmfd sp!, {pc}
-
-free_compare_device:
-    mov r4, r3
-    bl free_is_shared
-    moveq r9, #1
-    movne r9, #0
-    mov r4, r2
-    bl free_is_shared
-    moveq r4, #1
-    movne r4, #0
-    cmp r4, r9
-    ldmfd sp!, {pc}
-
-free_get_free_space:
-free_get_free_space64:
-    mov r4, r3
-    bl free_is_shared
-    mov r7, r1
-    mov r8, r2
-    mov r9, r3
-    adreq r1, free_shared_object
-    adrne r1, free_object_name
+    @ Free supplies a return word, not a usable stack. Its live window
+    @ registers must survive even the 64-bit call. R12 is our private
+    @ word on entry and can hold the caller's R9 across the emulator SWI.
+    cmp r0, #1
+    blo 1f
     cmp r0, #4
-    beq 2f
-    mov r0, #FSControl_FreeSpace
-    swi XOS_FSControl
-    bvs 3f
-    str r2, [r8]
-    str r0, [r8, #4]
-    sub r2, r2, r0
-    str r2, [r8, #8]
-    mov r0, #2
-    b 3f
-2:  mov r0, #FSControl_FreeSpace64
-    swi XOS_FSControl
-    bvs 3f
-    str r3, [r8]
-    str r4, [r8, #4]
-    str r0, [r8, #8]
-    str r1, [r8, #12]
-    subs r3, r3, r0
-    sbc r4, r4, r1
-    str r3, [r8, #16]
-    str r4, [r8, #20]
-    mov r0, #0
-    cmp r0, #0
-3:  mov r1, r7
-    mov r2, r8
-    mov r3, r9
+    bhi 1f
+    mov r12, r9
+    mov r9, #10
+    swi ArcEm_HostFS
+    cmp r9, #0xb0
+    bhs 2f
+    cmp r9, #10             @ Reason 3: Z set on match, clear on mismatch
+    mov r9, r12
+1:  ldmfd sp!, {pc}
+2:  mov r9, r12
+    adr r0, free_error
+    cmp r0, #NBIT
+    cmnvc r0, #NBIT
     ldmfd sp!, {pc}
-
-free_shared_object:
-    .string "HostFS::Shared.$"
+free_error:
+    .int 0
+    .string "Cannot read HostFS disc information."
     .align
-free_object_name:
-	.string	"HostFS::HostFS.$"
-	.align
-
-
 
 	/* Entry:
 	 *   r1 = service number
@@ -382,7 +313,7 @@ service_fsredeclare:
 
 	@ Redeclare filing system
 	mov	r0, #FSControl_AddFS
-	adr	r1, module_start
+	adrl	r1, module_start
 	mov	r2, #(fs_info_block - module_start)
 	mov	r3, r12
 	swi	XOS_FSControl
@@ -407,14 +338,56 @@ command_hostfs:
 	stmfd	sp!, {lr}
 
 	mov	r0, #FSControl_SelectFS
-	adr	r1, fs_name
+	adrl	r1, fs_name
 	swi	XOS_FSControl
 
 	ldmfd	sp!, {pc}
 
 
 
-	/* FSEntry_Open (Open a file)
+	command_namedisc:
+	stmfd	sp!, {r1-r3, r9, lr}
+
+	@ R0 points to the argument; copy up to 10 chars to stack,
+	@ NUL-terminate, then send to the emulator via SWI op 9.
+	sub	sp, sp, #12		@ stack buffer for the name
+
+	mov	r1, sp			@ r1 = dest buffer
+	mov	r2, #0			@ char count
+1:	ldrb	r3, [r0], #1
+	cmp	r3, #' '		@ space or control char terminates
+	ble	2f
+	cmp	r2, #10
+	bge	3f			@ name too long
+	strb	r3, [r1], #1
+	add	r2, r2, #1
+	b	1b
+
+2:	mov	r3, #0
+	strb	r3, [r1]		@ NUL-terminate
+
+	cmp	r2, #0
+	beq	3f			@ empty name
+
+	mov	r0, sp			@ R0 = NUL-terminated name
+	mov r9, #9
+    swi ArcEm_HostFS
+    cmp r9, #0xb0
+    bhs 4f
+    add sp, sp, #12
+    cmp r0, r0
+    ldmfd sp!, {r1-r3,r9,pc}
+3:  mov r9, #0xcc           @ Invalid length before calling HostFS
+4:  bl label_error
+    add sp, sp, #12
+    ldmfd sp!, {r1-r3,r9,lr}
+    cmp r0, #NBIT
+    cmnvc r0, #NBIT
+    mov pc, lr
+
+    .include "guest/label_errors.s"
+
+/* FSEntry_Open (Open a file)
 	 */
 fs_open:
 	stmfd	sp!, {lr}

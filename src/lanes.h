@@ -10,7 +10,19 @@ typedef struct {
     volatile unsigned state;
     LaneWork work;
     unsigned tasks, cores, handle;
-} Lane;
+} __attribute__((aligned(64))) Lane;
+/* One producer, one worker. A compiler job usually completes without
+ * a joiner. Only wake a waiter that has published its intention to
+ * sleep. The CAS and completion exchange close the lost-wakeup race. */
+enum { LANE_IDLE, LANE_RUN, LANE_STOP, LANE_JOIN };
+static inline int lane_request_join(Lane *p){
+    unsigned old=LANE_RUN;
+    return __atomic_compare_exchange_n(&p->state,&old,LANE_JOIN,0,
+        __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+}
+static inline int lane_complete(Lane *p){
+    return __atomic_exchange_n(&p->state,LANE_IDLE,__ATOMIC_ACQ_REL)==LANE_JOIN;
+}
 typedef struct {
     int (*submit)(unsigned,LaneWork);
     void (*join)(unsigned);

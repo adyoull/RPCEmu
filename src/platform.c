@@ -113,7 +113,7 @@ void start_machine(const char *path,const char *disc,unsigned mb, Model model,un
     if(mb<16 || mb>256 || (mb & (mb-1)) || (unsigned)model>Model_RPCSA110 ||
        (video_mb!=2 && video_mb!=8) || !path || rate<10 || rate>60) fatal("Unsupported machine configuration");
     config.mem_size=mb; config.vram_size=video_mb; config.refresh=rate;
-    config.soundenabled=config.cdromenabled=config.mousehackon=config.cpu_idle=0;
+    config.soundenabled=config.mousehackon=config.cpu_idle=0;
     rom_path=path; image_path=disc;
     rpcemu_model_changed(model);
     next_irq=2000000; next_frame=1000000000u/rate;

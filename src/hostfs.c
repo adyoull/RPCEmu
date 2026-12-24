@@ -3,6 +3,7 @@
  * Original HostFS copyright (C) 2005-2010 Matthew Howkins.
  * Only the guest-side ABI is shared with the desktop path implementation. */
 #include "hostfs.h"
+#include "profile.h"
 #include "share.h"
 #include "arm.h"
 #include "cp15.h"
@@ -29,8 +30,12 @@ static unsigned io_now(void){return 0;}
 #define TRY(call) do {int result_=(call); if(result_) return result_;} while(0)
 typedef struct { int used,file,update; ShareDisc disc; char path[PATH_CAP]; } Handle;
 static Handle handles[MAX_HANDLES+1];
-static unsigned char block[65536];
+/* FileSwitch owns the stream buffer. Keep writes synchronous and use
+ * the original 1 KiB contract for the last, zero-padded stream read. */
+enum { STREAM_BUFFER=1024 };
+static unsigned char block[131072];
 int hostfs_enabled, hostfs_skip;
+unsigned hostfs_last_op,hostfs_last_reason,hostfs_last_error,hostfs_epoch;
 unsigned hostfs_pending_cs,hostfs_elapsed_cs;
 unsigned hostfs_registered,hostfs_calls,hostfs_read,hostfs_written,hostfs_errors;
 
@@ -40,10 +45,37 @@ void hostfs_reset(void)
         if(handles[i].used) share_close(handles[i].file);
     memset(handles,0,sizeof handles);
     hostfs_pending_cs=0;
+    hostfs_epoch++;hostfs_last_op=hostfs_last_reason=hostfs_last_error=0;
     hostfs_registered=hostfs_calls=hostfs_read=hostfs_written=hostfs_errors=0;
+}
+/* Disc label protocol adapted from David Ramsden's RPCEmu Extended
+ * PR #291. Never use a label as a host path. HostFS remains an alias. */
+static char disc_label[11]="HostFS";
+static int valid_label(const char *p){
+    return p && *p && strlen(p)<=10 && strcasecmp(p,"Shared") &&
+        strspn(p,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==strlen(p);
+}
+static void label_path(char *p){
+    sprintf(p,"%sDiscName",profile.dir);
+}
+static void load_label(void){
+    char path[80],buf[12];
+    strcpy(disc_label,"HostFS");
+    label_path(path);
+    if(profile_type(path)!=1)return;
+    FILE *f=fopen(path,"rb");
+    if(!f)return;
+    size_t n=fread(buf,1,11,f);
+    buf[n]=0;
+    if(!ferror(f) && strlen(buf)==n && valid_label(buf))strcpy(disc_label,buf);
+    fclose(f);
+}
+static int private_label(const char *s){
+    return !strcasecmp(s,"HostFS") || !strcasecmp(s,disc_label);
 }
 void hostfs_init(void)
 {
+    load_label();
     hostfs_enabled=!hostfs_skip && share_start();
     if(hostfs_enabled){
         atexit(hostfs_reset);
@@ -86,6 +118,25 @@ static int string_at(uint32_t a,char *s,unsigned max)
     }
     return ACCESS;
 }
+static int disc_name_op(uint32_t *r){
+    if(r[9]==8){
+        unsigned len=strlen(disc_label),space=r[1];
+        r[1]=len;
+        if(!r[0] || !space)return 0;
+        if(space<=len)return ACCESS;
+        return send_bytes(r[0],(const unsigned char *)disc_label,len+1);
+    }
+    char label[11],path[80];
+    if(!share_writable)return PROTECTED;
+    /* Op 9 distinguishes a bad label from failure to save a valid one.
+       The Filer and *HostFS_NameDisc share the same error mapping. */
+    if(string_at(r[0],label,sizeof label) || !valid_label(label))return BAD_LABEL;
+    if(!strcmp(label,disc_label))return 0;
+    label_path(path);
+    if(!profile_write(path,label,strlen(label)))return ACCESS;
+    strcpy(disc_label,label);
+    return 0;
+}
 int share_leaf(const char *name)
 {
     /* Native names already use '/' for a full stop and 0xa0 for a
@@ -104,9 +155,12 @@ static int pathname(uint32_t a,ShareDisc *disc,char *relative)
     TRY(string_at(a,buf,sizeof buf));
     *disc=PRIVATE_DISC;
     if(*s==':'){
-        if(!strncasecmp(s,":Shared.",8) && shared_online)*disc=SHARED_DISC;
-        else if(strncasecmp(s,":HostFS.",8))return NO_DISC;
-        s+=8;
+        char *end=strchr(++s,'.');
+        if(!end)return NO_DISC;
+        *end=0;
+        if(!strcasecmp(s,"Shared") && shared_online)*disc=SHARED_DISC;
+        else if(!private_label(s))return NO_DISC;
+        s=end+1;
     }
     if(*s++!='$')return ACCESS;
     if(!*s){*relative=0;return 0;}
@@ -196,7 +250,7 @@ static int open_file(uint32_t *r)
     h->used=1;h->update=mode!=0;h->disc=disc;
     strcpy(h->path,path);
     r[0]=mode?0xc0000000u:0x40000000u;
-    r[1]=i;r[2]=1024;r[3]=mode==1?0:c.size;r[4]=0;
+    r[1]=i;r[2]=STREAM_BUFFER;r[3]=mode==1?0:c.size;r[4]=0;
     return 0;
 }
 static int stream(uint32_t *r)
@@ -224,9 +278,12 @@ static int stream(uint32_t *r)
         TRY(share_extent(disc,h->file,&extent,0));
         unsigned n=r[4]<extent?extent-r[4]:0;
         if(n>r[3])n=r[3];
-        if(r[3]-n>1024 || !valid(r[2],r[3],1))return ACCESS;
+        if(r[3]-n>STREAM_BUFFER || !valid(r[2],r[3],1))return ACCESS;
         TRY(transfer(disc,h->file,r[4],r[2],n,0,0));
-        for(unsigned i=n;i<r[3];i++)mem_write8(r[2]+i,0);
+        if(n<r[3]){
+            memset(block,0,r[3]-n);
+            copy_block(r[2]+n,block,r[3]-n,0);
+        }
         return 0;
     }
     switch(r[0]){
@@ -341,6 +398,78 @@ static int directory(ShareDisc disc,uint32_t *r,const char *path)
     r[3]=count;r[4]=(uint32_t)offset;
     return 0;
 }
+/* Free_Register works with device IDs and FileSwitch paths, not host
+ * paths. Read only the device part, including for a long filename. */
+static int free_device(uint32_t addr,ShareDisc *disc)
+{
+    char name[32];
+    unsigned start=0;
+    *disc=PRIVATE_DISC;
+    if(!addr || addr>UINT32_MAX-sizeof name)return ACCESS;
+    for(unsigned i=0;i<sizeof name;i++){
+        if((!i || !((addr+i)&4095)) && !valid(addr+i,1,0))return ACCESS;
+        unsigned char c=mem_read8(addr+i);
+        if(c=='.' || c<=32){
+            name[i]=0;
+            if(!strcasecmp(name+start,"Shared")){
+                if(!shared_online)return NO_DISC;
+                *disc=SHARED_DISC;
+            }
+            return 0;
+        }
+        if(c==':')start=i+1;
+        name[i]=c;
+    }
+    return NO_DISC;
+}
+
+/* Keep FileSwitch and Free consistent. Saturate older 32-bit replies
+ * instead of wrapping a large host volume to a small or empty disc. */
+static uint32_t size32(uint64_t n){return n>UINT32_MAX?UINT32_MAX:(uint32_t)n;}
+static int disc_space(ShareDisc disc,int wide,uint64_t *avail,uint64_t *total)
+{
+    TRY(share_space(disc,avail,total));
+    if(!wide)*total=size32(*total);
+    if(!can_write(disc))*avail=0;
+    if(*avail>*total)*avail=*total;
+    return 0;
+}
+
+/* Guest op 10 preserves all registers except the documented result in
+ * R0 and our R9 status. R2 belongs to Free, so validate the whole buffer
+ * before writing a name or the three consecutive size fields. */
+static int free_op(uint32_t *r)
+{
+    ShareDisc disc,other;
+    TRY(free_device(r[3],&disc));
+    switch(r[0]){
+    case 1:{
+        const char *name=disc==SHARED_DISC?"Shared":disc_label;
+        unsigned size=strlen(name)+1;
+        TRY(send_bytes(r[2],(const unsigned char *)name,size));
+        r[0]=size;
+        return 0;
+    }
+    case 3:
+        if(free_device(r[2],&other) || disc!=other)r[9]=11;
+        return 0;
+    case 2:case 4:{
+        uint64_t avail,total;
+        TRY(disc_space(disc,r[0]==4,&avail,&total));
+        /* Both builds are little-endian. Free takes total, free, used. */
+        if(r[0]==2){
+            uint32_t words[3]={(uint32_t)total,(uint32_t)avail,(uint32_t)(total-avail)};
+            return send_bytes(r[2],(const unsigned char *)words,sizeof words);
+        }
+        uint64_t sizes[3]={total,avail,total-avail};
+        TRY(send_bytes(r[2],(const unsigned char *)sizes,sizeof sizes));
+        r[0]=0;
+        return 0;
+    }
+    default:return UNSUPPORTED;
+    }
+}
+
 static int func(uint32_t *r)
 {
     ShareDisc disc=PRIVATE_DISC,other;
@@ -366,26 +495,31 @@ static int func(uint32_t *r)
         TRY(share_info(disc,path,&c));
         if(c.type!=2)return MISSING;
         return directory(disc,r,path);
+    case 16:
+        /* FileSwitch has already closed the files. HostFS has no device
+         * to park or buffers left to flush. Stay registered for restart. */
+        return 0;
     case 23:
         if(r[2]){
             TRY(string_at(r[2],path,sizeof path));
             if(!strcasecmp(path,"Shared") && shared_online)disc=SHARED_DISC;
-            else if(strcasecmp(path,"HostFS"))return NO_DISC;
+            else if(!private_label(path))return NO_DISC;
         }
         r[2]=r[4];
-        if(!r[4]){r[4]=6;return 0;}
-        if(r[6]<7)return ACCESS; /* six letters and the terminator */
-        TRY(send_bytes(r[4],(const unsigned char *)(disc==SHARED_DISC?"Shared":"HostFS"),7));
+        const char *label=disc==SHARED_DISC?"Shared":disc_label;
+        unsigned length=strlen(label);
+        if(!r[4]){r[4]=length;return 0;}
+        if(r[6]<=length)return ACCESS;
+        TRY(send_bytes(r[4],(const unsigned char *)label,length+1));
         r[4]=0;return 0;
     case 24:r[4]=UINT32_MAX;return 0;
     case 27:r[2]=0;return 0;
     case 30:case 35:{
-        uint32_t avail=0,total=0;
+        uint64_t avail,total;
         if(r[1])TRY(pathname(r[1],&disc,path));
-        share_space(disc,&avail,&total);
-        if(!can_write(disc))avail=0;
+        TRY(disc_space(disc,r[0]==35,&avail,&total));
         if(r[0]==30){r[0]=avail;r[1]=avail;r[2]=total;}
-        else {r[0]=avail;r[1]=0;r[2]=avail;r[3]=total;r[4]=0;}
+        else {r[0]=avail;r[1]=avail>>32;r[2]=size32(avail);r[3]=total;r[4]=total>>32;}
         return 0;
     }
     default:return UNSUPPORTED;
@@ -407,7 +541,11 @@ void hostfs(ARMul_State *state)
         }else r[0]=0;
         return;
     }
-    hostfs_calls++;
+    /* Do not let the Filer's idle label check replace useful Inspector data. */
+    if(r[9]!=8){
+        hostfs_calls++;
+        hostfs_last_op=r[9];hostfs_last_reason=r[0];
+    }
     /* Synchronous FileSwitch work stops the emulated CPU. Measure on
      * core 0, including open/close and catalogue updates for whole files. */
     int timed=(r[9]==5 && (r[0]==0 || r[0]==7 || r[0]==255)) ||
@@ -419,6 +557,8 @@ void hostfs(ARMul_State *state)
         case 1:case 2:case 3:case 4:err=stream(r);break;
         case 5:err=file_op(r);break;
         case 6:err=func(r);break;
+        case 8:case 9:err=disc_name_op(r);break;
+        case 10:err=free_op(r);break;
         default:err=UNSUPPORTED;
     }
     if(timed){
@@ -429,6 +569,7 @@ void hostfs(ARMul_State *state)
         hostfs_elapsed_cs+=cs;
     }
     if(err){
+        hostfs_last_error=err;
         if(hostfs_errors++<10)
             rpclog("HostFS op %u reason %u error %02x\n",(unsigned)r[9],(unsigned)r[0],err);
         r[9]=err;

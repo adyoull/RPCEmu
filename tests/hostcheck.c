@@ -143,11 +143,41 @@ static void write_trial(void)
     CHECK(!call(5,6,NAME,0,0,0));
     puts("PASS native write trial");
 }
+/* Free's private stack is not available to the filing system. Exercise
+ * the register-only callback with live values in all the other registers. */
+static void free_trial(void)
+{
+    put(NAME,"HostFS::sHaReD.$");
+    for(unsigned reason=1;reason<=4;reason++){
+        for(unsigned j=0;j<16;j++)r[j]=0x4000+j;
+        r[0]=reason;r[1]=0x99;r[2]=BUF;r[3]=NAME;r[9]=op=10;
+        unsigned bytes=reason==1?7:reason==2?12:reason==3?0:24;
+        if(reason==3)put(BUF,":Shared.$.Test");
+        mem_write8(BUF-1,0xfe);mem_write8(BUF+bytes,reason==3?':':0xfd);
+        hostfs(&state);
+        CHECK(r[9]==10 && r[0]==(reason==1?7:reason==4?0:reason));
+        CHECK(r[1]==0x99 && r[2]==BUF && r[3]==NAME);
+        for(unsigned j=4;j<16;j++)if(j!=9)CHECK(r[j]==0x4000+j);
+        CHECK(mem_read8(BUF-1)==0xfe && mem_read8(BUF+bytes)==(reason==3?':':0xfd));
+        if(reason==1)for(unsigned j=0;j<7;j++)CHECK(mem_read8(BUF+j)=="Shared"[j]);
+        if(reason==2)CHECK(!mem_read32(BUF+4) && mem_read32(BUF)==mem_read32(BUF+8));
+        if(reason==4){
+            CHECK(!mem_read32(BUF+8) && !mem_read32(BUF+12));
+            CHECK(mem_read32(BUF)==mem_read32(BUF+16) && mem_read32(BUF+4)==mem_read32(BUF+20));
+        }
+    }
+    put(BUF,":HostFS.$");
+    CHECK(!call(10,3,0x99,BUF,NAME,0) && r[9]==11);
+    CHECK(call(10,4,0x99,0xfffffff0,NAME,0)==ACCESS);
+    CHECK(call(10,1,0x99,BUF,0xfffffff0,0)==ACCESS);
+    puts("PASS Free device match, registers, buffer guards and both size formats");
+}
 /* Only in the temporary two-disc fixture. The same filename must keep
  * distinct data, attributes and permissions even with interleaved handles. */
 static void common_trial(void)
 {
     CHECK(shared_online && !shared_writable);
+    free_trial();
     put(NAME,"sHaReD");
     CHECK(!call(6,23,0,NAME,0,0) && r[4]==6);
     memset(r,0,sizeof r);
@@ -268,7 +298,62 @@ int main(int argc,char **argv)
     CHECK(call(5,5,NAME,0,0,0)==ACCESS);
     call(UINT32_MAX,2,0,0,0,0);
     CHECK(!hostfs_registered);
+    CHECK(call(6,16,0,0,0,0)==ACCESS);
     reg();
+    if(argc>=3 && !strcmp(argv[2],"labels")){
+        CHECK(!call(8,BUF,11,0,0,0) && r[1]==6 && mem_read8(BUF)=='H');
+        put(NAME,"Work");
+        CHECK(call(9,NAME,0,0,0,0)==PROTECTED);
+        /* Permit only the label operation in this disposable fixture. */
+        share_writable=1;
+        CHECK(!call(9,NAME,0,0,0,0));
+        CHECK(call(8,BUF,4,0,0,0)==ACCESS);
+        CHECK(!call(8,BUF,5,0,0,0) && r[1]==4 && mem_read8(BUF)=='W' && mem_read8(BUF+4)==0);
+        const char *bad[]={"","sHArEd","a.b","^","a:b","a|b","abcdefghijk"};
+        for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
+            put(NAME,bad[i]);CHECK(call(9,NAME,0,0,0,0)==BAD_LABEL);
+        }
+        /* A blocked profile save must not appear to be a syntax error,
+           change the active label or overwrite the pending file. */
+        CHECK(profile_write(APP "DiscNameNew","pending",7));
+        put(NAME,"Backup-1_A");CHECK(call(9,NAME,0,0,0,0)==ACCESS);
+        CHECK(!call(8,BUF,11,0,0,0) && r[1]==4 && mem_read8(BUF)=='W');
+        CHECK(!remove(APP "DiscNameNew"));
+        CHECK(!call(9,NAME,0,0,0,0));
+        CHECK(!call(8,BUF,11,0,0,0) && r[1]==10 && mem_read8(BUF+10)==0);
+        put(NAME,"HostFS");
+        CHECK(!call(10,1,0x99,BUF,NAME,0) && r[0]==11);
+        for(unsigned j=0;j<11;j++)CHECK(mem_read8(BUF+j)=="Backup-1_A"[j]);
+        put(NAME,"Work");CHECK(!call(9,NAME,0,0,0,0));
+        put(NAME,"work");CHECK(!call(6,23,0,NAME,0,0) && r[4]==4);
+        put(NAME,"HostFS");CHECK(!call(6,23,0,NAME,0,0) && r[4]==4);
+        CHECK(profile_create("Other"));
+        hostfs_init();reg();CHECK(!call(8,BUF,11,0,0,0) && r[1]==6);
+        CHECK(profile_select("Default"));
+        hostfs_init();reg();CHECK(!call(8,BUF,11,0,0,0) && r[1]==4);
+        puts("PASS per-machine disc labels");
+        return 0;
+    }
+    if(argc>=3 && !strcmp(argv[2],"shutdown")){
+        int writable=share_writable,common=shared_writable;
+        CHECK(!!shared_online==high);
+        for(unsigned n=0;n<2;n++){
+            /* FileSwitch supplies no pathname or other arguments. */
+            unsigned errors=hostfs_errors;
+            CHECK(!call(6,16,UINT32_MAX,0,0,0));
+            CHECK(hostfs_errors==errors && hostfs_registered && hostfs_enabled);
+            CHECK(share_writable==writable && shared_writable==common);
+            put(NAME,":HostFS.$.Welcome");
+            CHECK(!call(5,5,NAME,0,0,0) && r[0]==1 && r[4]==5);
+            if(high){
+                put(NAME,":Shared.$.Welcome");
+                CHECK(!call(5,5,NAME,0,0,0) && r[0]==1 && r[4]==6);
+            }
+        }
+        CHECK(call(6,UINT32_MAX,0,0,0,0)==UNSUPPORTED);
+        puts("PASS HostFS shutdown and subsequent access");
+        return 0;
+    }
     if(argc>=3 && !strcmp(argv[2],"both")){
         common_trial();
 #ifdef __riscos__
@@ -331,6 +416,9 @@ int main(int argc,char **argv)
     CHECK(call(1,0,h,0xfffffffe,5,0)==ACCESS);
     CHECK(call(1,0,h,high?0x1ffffffcu:0x17fffffcu,5,0)==ACCESS);
     CHECK(call(2,0,h,BUF,5,0)==PROTECTED);
+    mem_write8(BUF+1023,123);
+    CHECK(!call(1,0,h,BUF,1024,0) && !mem_read8(BUF+1023));
+    CHECK(call(1,0,h,BUF,1030,0)==ACCESS);
     mem_write8(BUF+5,123);
     CHECK(!call(1,0,h,BUF,1024,0) && mem_read8(BUF)=='h' && !mem_read8(BUF+5));
     CHECK(!call(4,0,h,0,0,0));

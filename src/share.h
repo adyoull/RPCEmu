@@ -12,7 +12,7 @@ static inline void share_catalogue(Catalogue *c)
 {
     if(c->type==3)c->type=1;
 }
-enum { ACCESS=0xbd, BUSY=0xc2, FULL=0xc6, PROTECTED=0xc9,
+enum { ACCESS=0xbd, BUSY=0xc2, FULL=0xc6, PROTECTED=0xc9, BAD_LABEL=0xcc,
        NO_DISC=0xd4, MISSING=0xd6, UNSUPPORTED=255 };
 typedef enum { PRIVATE_DISC, SHARED_DISC } ShareDisc;
 extern int share_writable,shared_writable,shared_online,shared_icon;
@@ -43,6 +43,6 @@ int share_io(ShareDisc disc,int file,unsigned pos,void *buf,unsigned size,int wr
 int share_extent(ShareDisc disc,int file,unsigned *size,int setting);
 int share_change(ShareDisc disc,const char *path,unsigned reason,Catalogue *c);
 int share_rename(ShareDisc disc,const char *path,const char *dest);
-int share_space(ShareDisc disc,uint32_t *avail,uint32_t *total);
+int share_space(ShareDisc disc,uint64_t *avail,uint64_t *total);
 int share_leaf(const char *name);
 #endif

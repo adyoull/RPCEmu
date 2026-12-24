@@ -172,6 +172,7 @@ static uint8_t dirtybuffer2[VRAM_DIRTY_PAGES];
  * small exact copy, including its position, to detect animation even
  * when the guest reuses the same cursor address. */
 static int last_scan_valid;
+static int border_valid;
 static int pointer_host_side_wanted(void);
 static int
 unchanged_scanout(void)
@@ -239,6 +240,7 @@ void
 initvideo(void)
 {
 	last_scan_valid = 0;
+	border_valid = 0;
 	current_sizex = -1;
 	current_sizey = -1;
 	memset(&thr, 0, sizeof(thr));
@@ -589,6 +591,7 @@ drawscr(void)
 	   back, it rebuilds the whole frame rather than trusting the dirty-block
 	   bookkeeping, none of which has been maintained meanwhile. */
 	if (thr.gfx_active) {
+		border_valid = 0;
 		lastframeborder = 1;
 
 		/*
@@ -615,11 +618,14 @@ drawscr(void)
 	if ((thr.iomd_vidcr & 0x20) == 0 || vidc.vdsr > vidc.vder) {
 		lastframeborder = 1;
 
-		if (dirtybuffer[0] || vidc.palchange) {
+		/* While only the border is visible, a write to VRAM page zero
+		 * cannot change a pixel. Whether it used a direct mapping must
+		 * not affect the update count. A resize or reset clears validity. */
+		if (!border_valid || vidc.palchange) {
 			uint32_t *p;
 			int i;
 
-			dirtybuffer[0] = 0;
+			border_valid = 1;
 			vidc.palchange = 0;
 
 			// Fill the bitmap with the border colour
@@ -633,6 +639,7 @@ drawscr(void)
 		goto unlock_mutex_return;
 	}
 
+	border_valid = 0;
 	{
 		if (vidc.palchange) {
 			resetbuffer();
@@ -1789,6 +1796,7 @@ void
 resetbuffer(void)
 {
 	last_scan_valid = 0;
+	border_valid = 0;
 	memset(dirtybuffer, 0xff, VRAM_DIRTY_PAGES);
 }
 

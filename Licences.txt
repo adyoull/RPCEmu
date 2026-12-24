@@ -5,6 +5,11 @@ The native port is based on Andrew Timmins' RPCEmu Extended.
 RPCEmu authors include S. Walker, P. Howkins, M. Howkins
 and Andy Timmins. RISC OS port by RISCOSbits.
 
+Disc naming and ATAPI changes adapted from David Ramsden's
+RPCEmu Extended contributions under the RPCEmu GPL terms.
+https://github.com/andrewtimmins/rpcemu-extended/pull/291
+https://github.com/andrewtimmins/rpcemu-extended/pull/289
+
 Copying      GNU General Public License, version 2, for RPCEmu.
              See the individual source files for their terms.
 NetLicence   EtherRPCEm, SLiRP and the network component notices.
@@ -16,6 +21,13 @@ GCCExcept    GCC Runtime Library Exception.
 The corresponding source archive for this release is supplied
 separately as RPCEmu-source.zip. It includes the build scripts,
 guest module sources, tests and original source notices.
+
+MbedTLS      Mbed TLS 3.6.8 used under GPL-2.0-or-later for HTTPS.
+             https://github.com/Mbed-TLS/mbedtls
+Zlib         zlib 1.4 by Jean-loup Gailly and Mark Adler for ZIP input.
+             https://zlib.net/
+The installer downloads operating system files directly from
+RISC OS Open at the user's request. Guest software is separate.
 
 Notices from RPCEmu sources
 ---------------------------

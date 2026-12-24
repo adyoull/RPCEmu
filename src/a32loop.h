@@ -109,10 +109,11 @@ static LoopFn compile_loop(const Loop *b,NativeLoop *native){
                 out[n++]=byte?0xe7d33002u:0xe7933002u; /* ldrb / ldr */
                 out[n++]=0xe5803000u+4*u->rd;
             }
-            if(u->op&1){
-                n+=emit_offset(out+n,u);
+            /* Pre-indexed loads still have the adjusted address in r2.
+             * Commit it only after the alignment and mapping checks pass. */
+            if(u->op&1)n+=emit_offset(out+n,u);
+            if((u->op&1) || (u->word&(1u<<21)))
                 out[n++]=0xe5802000u+4*u->rn;
-            }
             out[n++]=0xe128f00c;
         }else{
             unsigned op=u->op;

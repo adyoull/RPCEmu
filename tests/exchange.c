@@ -41,7 +41,37 @@ static void run_quantum(void){
     executed++;
 }
 static void *work(void *p){(void)p;assert(guest_thread()==0);return NULL;}
+#include "../src/lanes.h"
+static Lane test_lane;
+static unsigned payload;
+static void *complete_jobs(void *unused){
+    (void)unused;
+    for(unsigned i=0;i<20000;i++){
+        while(observe(&test_lane.state)==LANE_IDLE)sched_yield();
+        assert(payload==i);
+        payload=i+1;
+        if(lane_complete(&test_lane))wake_peer();
+    }
+    return NULL;
+}
+static void check_completion(void){
+    pthread_t worker;
+    assert(!pthread_create(&worker,NULL,complete_jobs,NULL));
+    for(unsigned i=0;i<20000;i++){
+        signal_word(&test_lane.state,LANE_RUN);
+        if((i&1) && lane_request_join(&test_lane)){
+            pthread_mutex_lock(&lock);
+            while(observe(&test_lane.state)==LANE_JOIN)
+                pthread_cond_wait(&changed,&lock);
+            pthread_mutex_unlock(&lock);
+        }else while(observe(&test_lane.state)!=LANE_IDLE)sched_yield();
+        assert(payload==i+1);
+    }
+    assert(!pthread_join(worker,NULL));
+    puts("PASS 20000 worker completions with and without waiting");
+}
 int main(void){
+    check_completion();
     volatile unsigned word=0;
     job.pollword=&word;
     pthread_t child;

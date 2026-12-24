@@ -6,6 +6,7 @@
 #include <unixlib/local.h>
 #include "platform.h"
 #include "ide.h"
+#include "cdrom-iso.h"
 #include "idle.h"
 #include <strings.h>
 #include "mem.h"
@@ -88,7 +89,7 @@ static int nat_enabled; /* 0 off, 1 NAT, 2 NAT plus Access */
 static char peer_field[16];
 static char net_label[40];
 static int model=2,mb=32,video_mb=2,hz=30,mouse=2,turbo=0,checking;
-enum { CHOICE_W=1104, CHOICE_H=852, MENU_COUNT=11, ARROW_BASE=21, SHADED=1<<22 };
+enum { CHOICE_W=1104, CHOICE_H=916, MENU_COUNT=12, ARROW_BASE=21, SHADED=1<<22 };
 static int menu[7+MENU_COUNT*6], info;
 static int choices_open;
 static void update_labels(void);
@@ -269,7 +270,7 @@ static void shutdown(void) {
         savecmos();
         if(cmos_failed)report_error("CMOS could not be saved. Check the machine folder.");
     }
-    ide_close_image();
+    iso_close();ide_close_image();
     net_close();
     profile_unlock();
     if(task) { _swix(Wimp_CloseDown,_INR(0,1),task,TASK); task=0; }
@@ -316,8 +317,13 @@ static int new_machine(void);
 static int write_box,allow_write,write_touched;
 static int shared_box,allow_shared,shared_touched;
 static int protect_box,image_readonly;
+static int cd_box,cd_field,cd_eject,cd_enabled;
+static char cd_path[MAXPATH];
 static int neon_box,neon_choice;
 static int multicore_box;
+#ifdef RPCEMU_NEON_SWITCH
+static int install5_box;
+#endif
 static void read_permission(void){
     allow_write=live ? (hostfs_enabled && share_writable) : profile_type(profile.allow)==1;
     allow_shared=live ? (hostfs_enabled && shared_writable) : profile_shared_writable();
@@ -398,11 +404,13 @@ static int choice_enabled(int field){
 }
 static struct {
     char machine[NAME_SIZE],rom[MAXPATH],image[MAXPATH],peer[sizeof peer_field];
-    int value[NOPTIONS],readonly,neon,multi;
+    int value[NOPTIONS],readonly,neon,multi,cd;
+    char iso[MAXPATH];
 } previous;
 static void remember_choices(void){
     strcpy(previous.machine,profile.name);strcpy(previous.rom,rom_field);
     previous.readonly=image_readonly;previous.neon=neon_choice;previous.multi=multicore;
+    previous.cd=cd_enabled;strcpy(previous.iso,cd_path);
     strcpy(previous.image,disc);strcpy(previous.peer,peer_field);
     for(int j=1;j<NOPTIONS;j++)previous.value[j]=*options[j].value;
 }
@@ -416,7 +424,7 @@ static void default_choices(void){
     model=2;mb=32;video_mb=2;hz=30;mouse=2;turbo=scaled=nat_enabled=0;
     peer_field[0]=0;
     image_readonly=0;
-    rom_field[0]=disc[0]=0;
+    rom_field[0]=disc[0]=cd_path[0]=0;cd_enabled=0;
 }
 static void load_choices(void) {
     creating=0;
@@ -445,6 +453,13 @@ static void load_choices(void) {
                 if(strlen(buf)<sizeof peer_field)strcpy(peer_field,buf);
                 else if(nat_enabled==2)nat_enabled=1;
             }
+            if(fgets(a,sizeof a,f)){
+                trim(a);
+                if(!strcmp(a,"CD 1") && fgets(a,sizeof a,f)){
+                    trim(a);
+                    if(strlen(a)<sizeof cd_path){cd_enabled=1;strcpy(cd_path,a);}
+                }
+            }
         }
     }
     fclose(f);
@@ -458,12 +473,34 @@ static void restore_choice(void) {
     }
     load_choices();
 }
+static int format_choices(char *buf,size_t size,const char *rom){
+    trim(cd_path);
+    return snprintf(buf,size,"%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n%s\n%s\n%s\nCD %d\n%s\n",
+                   model,mb,hz,mouse,turbo,scaled,video_mb,nat_enabled,screen_target,image_readonly,perf_mode,frame_skip,neon_choice,multicore,rom,disc,peer_field,cd_enabled,cd_enabled?cd_path:"");
+}
+static int distinct_files(const char *first,const char *second);
+static int check_cd(int mount){
+    trim(cd_path);
+    if(!cd_enabled)return 1;
+    if(*cd_path && *disc && !distinct_files(cd_path,disc)){
+        report_error("Choose separate files for the ISO and HDD image.");return 0;
+    }
+    if(live && !strcmp(cd_path,config.isoname))return 1;
+    if(live && !ide_cd_idle()){
+        report_error("The guest is reading the CD. Try again once it finishes.");return 0;
+    }
+    if(!iso_open(cd_path)){
+        report_error("Cannot open this CD. Choose a readable ISO 9660 image with 2048-byte sectors.");return 0;
+    }
+    if(!live && !mount)iso_close();
+    return 1;
+}
 static int save_choices(void) {
+    if(!check_cd(0))return 0;
     if(creating && !new_machine())return 0;
-    char buf[2*MAXPATH+96];
+    char buf[3*MAXPATH+160];
     trim(rom_field);trim(disc);
-    int n=snprintf(buf,sizeof buf,"%d %d %d %d %d %d %d %d %d %d %d %d %d %d\n%s\n%s\n%s\n",
-                   model,mb,hz,mouse,turbo,scaled,video_mb,nat_enabled,screen_target,image_readonly,perf_mode,frame_skip,neon_choice,multicore,rom_field,disc,peer_field);
+    int n=format_choices(buf,sizeof buf,rom_field);
     if(!live && !profile_lock()){
         report_error("Machine in use or folder not writable.");return 0;
     }
@@ -485,7 +522,7 @@ static void refresh_picker(void) {
     if(!creating && !strcmp(profile.name,"Default") && !profile_type(profile.share) && profile_type(APP "Share")==2)
         strcpy(share_label,"Rename Share");
     if(settings){
-        const int icons[]={0,1,12,13,15,17};
+        const int icons[]={0,1,12,13,15,17,cd_field};
         for(unsigned i=0;i<sizeof icons/sizeof *icons;i++){
             int a[4]={settings,icons[i],0,0};
             _swix(Wimp_SetIconState,_IN(1),a);
@@ -510,6 +547,11 @@ static void show_permission(void){
     flags[1]=shared_box;
     flags[2]=(allow_shared?selected:0)|(live?SHADED:0);
     must(_swix(Wimp_SetIconState,_IN(1),flags));
+    flags[1]=cd_box;
+    flags[2]=(cd_enabled?selected:0)|(live?SHADED:0);
+    must(_swix(Wimp_SetIconState,_IN(1),flags));
+    shade_icon(cd_field,live && !cd_enabled);
+    shade_icon(cd_eject,live && !cd_enabled);
     flags[1]=protect_box;
     flags[2]=(image_readonly?selected:0)|(live?SHADED:0);
     must(_swix(Wimp_SetIconState,_IN(1),flags));
@@ -550,6 +592,9 @@ static void update_labels(void){
     }
     show_permission();
     shade_icon(screen_caption,!extended);
+#ifdef RPCEMU_NEON_SWITCH
+    shade_icon(install5_box,live);
+#endif
     shade_icon(name_caption,!creating);
     shade_icon(13,!creating);shade_icon(14,!creating);
 }
@@ -576,12 +621,16 @@ static void make_info(void){
 static void make_settings(void){
     static char title[]="RPCEmu choices";
     static const struct {int l,b,r;} box[]={
-        {196,-200,1080},{196,-264,844}, /* ROM and disc */
-        {196,-344,444},{196,-408,444},{196,-536,444},{704,-472,1028},
-        {196,-600,444},{912,-828,1088},{536,-820,696},{720,-820,880},
-        {704,-536,1028},{196,-472,444},{196,-72,444},{704,-72,924},
-        {940,-72,1080},{196,-136,534},{704,-344,1028},{704,-408,980},
-        {704,-600,1028},{196,-664,444},{704,-664,1028}
+#ifdef RPCEMU_NEON_SWITCH
+        {196,-200,804},{196,-264,844},
+#else
+        {196,-200,1080},{196,-264,844},
+#endif
+        {196,-408,444},{196,-472,444},{196,-600,444},{704,-536,1028},
+        {196,-664,444},{912,-892,1088},{536,-884,696},{720,-884,880},
+        {704,-600,1028},{196,-536,444},{196,-72,444},{704,-72,924},
+        {940,-72,1080},{196,-136,534},{704,-408,1028},{704,-472,980},
+        {704,-664,1028},{196,-728,444},{704,-728,1028}
     };
     update_labels();
     settings=new_window(title,sizeof title,CHOICE_W,CHOICE_H,1);
@@ -610,8 +659,14 @@ static void make_settings(void){
         if(control(settings,x,y,x+44,y+44,0x0700301b,"",1,"R5;Sgright,pgright")!=ARROW_BASE+j)
             fatal("Unexpected popup handle");
     }
-    multicore_box=control(settings,704,-736,1080,-684,0x17003013,"Use multicore",0,"Soptoff,opton");
-    neon_box=control(settings,196,-736,500,-684,0x17003013,"Use NEON",0,"Soptoff,opton");
+#ifdef RPCEMU_NEON_SWITCH
+    install5_box=control(settings,820,-200,1080,-148,0x1700303d,"Install OS 5...",0,"R5,3");
+#endif
+    cd_box=control(settings,12,-328,192,-276,0x17003013,"CD-ROM",0,"Soptoff,opton");
+    cd_field=control(settings,196,-328,892,-276,0x1700f035,cd_path,MAXPATH,"R2;Kta;Pptr_write");
+    cd_eject=control(settings,908,-328,1080,-276,0x1700303d,"Eject",0,"R5,3");
+    multicore_box=control(settings,704,-800,1080,-748,0x17003013,"Use multicore",0,"Soptoff,opton");
+    neon_box=control(settings,196,-800,500,-748,0x17003013,"Use NEON",0,"Soptoff,opton");
     protect_box=control(settings,868,-264,1080,-212,0x17003013,"Read only",0,"Soptoff,opton");
     write_box=control(settings,548,-136,808,-84,0x17003013,"HostFS writes",0,"Soptoff,opton");
     shared_box=control(settings,824,-136,1092,-84,0x17003013,"Shared Drive",0,"Soptoff,opton");
@@ -640,6 +695,7 @@ static void cancel_choices(void){
         neon_choice=previous.neon;multicore=previous.multi;
         if(live && !apply_neon(neon_choice))neon_choice=vidc_using_neon();
         strcpy(rom_field,previous.rom);strcpy(disc,previous.image);
+        cd_enabled=previous.cd;strcpy(cd_path,previous.iso);
         strcpy(peer_field,previous.peer);new_name[0]=0;creating=0;
         read_permission();
         choices_open=0;
@@ -743,19 +799,21 @@ static void select_value(int j,int item){
     if(changed && live)resume_clock();
     update_labels();
 }
-static const int menu_actions[MENU_COUNT]={9,10,1,0,2,3,4,5,6,7,8};
+#include "inspect_wimp.h"
+static const int menu_actions[MENU_COUNT]={9,10,1,INS_ACTION,0,2,3,4,5,6,7,8};
 static int menu_x,menu_top;
 static void show_menu(int x){
-    const char *items[MENU_COUNT]={"Info","Help...","Choices...","Show","Start",
+    const char *items[MENU_COUNT]={"Info","Help...","Choices...","Inspector...","Show","Start",
          paused?"Resume":"Pause","Reset","Stop",active==full?"Window":"Full screen","Release","Quit"};
     picking=0;
     strcpy((char *)menu,"RPCEmu");menu[3]=0x00070207;menu[4]=240;menu[5]=44;menu[6]=0;
     menu_x=x-64;menu_top=96+MENU_COUNT*menu[5];
     for(int i=0;i<MENU_COUNT;i++){
-        int n=menu_actions[i],separator=i==1 || i==2 || i==7 || i==9;
+        int n=menu_actions[i],separator=i==1 || i==3 || i==8 || i==10;
         int flags=(i==MENU_COUNT-1?128:0)|(separator?2:0);
+        if(n==INS_ACTION && inspector.open)flags|=1;
         if(separator)menu_top+=24;
-        menu_item(menu+7+i*6,items[i],flags,i==0?info:-1,!live && n!=1 && n!=2 && n<8);
+        menu_item(menu+7+i*6,items[i],flags,i==0?info:-1,!live && ((n!=1 && n!=2 && n<8) || n==INS_ACTION));
     }
     must(_swix(Wimp_CreateMenu,_INR(1,3),menu,menu_x,menu_top));
 }
@@ -856,16 +914,20 @@ static uint64_t due_at(unsigned time) {
 }
 /* Resolve variables such as <NRPX$Dir> before allowing writes so the
  * same ROM cannot be attached as its own hard disc under another spelling. */
-static int separate_media(void){
+static int separate_media(void){return distinct_files(rom_field,disc);}
+static int distinct_files(const char *first,const char *second){
     char rom[MAXPATH*2],hdd[MAXPATH*2];
-    if(!strcasecmp(rom_field,disc))return 0;
+    if(!strcasecmp(first,second))return 0;
     memset(rom,0xff,sizeof rom);memset(hdd,0xff,sizeof hdd);
-    _kernel_oserror *err=_swix(OS_FSControl,_INR(0,5),37,rom_field,rom,0,0,sizeof rom);
-    if(!err)err=_swix(OS_FSControl,_INR(0,5),37,disc,hdd,0,0,sizeof hdd);
+    _kernel_oserror *err=_swix(OS_FSControl,_INR(0,5),37,first,rom,0,0,sizeof rom);
+    if(!err)err=_swix(OS_FSControl,_INR(0,5),37,second,hdd,0,0,sizeof hdd);
     if(err){rpclog("Image path check: %s\n",err->errmess);return 0;}
     return *rom && *hdd && memchr(rom,0,sizeof rom) && memchr(hdd,0,sizeof hdd) &&
            strcasecmp(rom,hdd);
 }
+#ifdef RPCEMU_NEON_SWITCH
+#include "os5_wimp.h"
+#endif
 static void boot(void){
     trim(rom_field);trim(disc);
     if(!valid(rom_field,1)) {report_error("Choose a raw or Squash Risc PC ROM expanding to 2, 4, 6 or 8 MB.");return;}
@@ -877,6 +939,7 @@ static void boot(void){
     if(live && (nat_enabled!=(config.network_type==NetworkType_NAT?1+net_share:0)||(net_share && strcmp(net_peer,peer_field))||strcmp(machine_rom,rom_field)||strcmp(machine_disc,disc)||mb!=config.mem_size||video_mb!=config.vram_size||model!=(int)machine.model)){
         report_error("Save choices, quit and relaunch to change machine or media.");return;
     }
+    if(live && !check_cd(1))return;
     if(!live){
         if(!apply_neon(neon_choice))return;
         if(!benchmarking){
@@ -898,8 +961,9 @@ static void boot(void){
                     "Cannot open the HDD image for writing. Check access, close other users or tick Read only.");
                 return;
             }
+            if(!check_cd(1)){ide_close_image();profile_unlock();return;}
             if(!commit_permission()){
-                ide_close_image();
+                iso_close();ide_close_image();
                 profile_unlock();
                 report_error("Cannot change drive access. Check AllowWrite, SharedRO, WriteOff and SharedBak.");
                 return;
@@ -909,6 +973,7 @@ static void boot(void){
         net_share=nat_enabled==2;
         strcpy(net_peer,peer_field);
         config.network_type=nat_enabled?NetworkType_NAT:NetworkType_Off;
+        config.cdromenabled=cd_enabled && !benchmarking;
         start_machine(machine_rom,machine_disc,mb,model,hz,video_mb);
         if(multicore && !engine_start())trace_line("Multicore unavailable. Running on core 0.");
         live=1;
@@ -923,12 +988,13 @@ static void action(int n) {
     switch(n) {
     case 1:
         unfocus();
-        if(!choices_open){read_permission();remember_choices();choices_open=1;}
+        if(!choices_open){if(live)strcpy(cd_path,config.isoname);read_permission();remember_choices();choices_open=1;}
         show(settings,CHOICE_W,CHOICE_H);refresh_picker();update_labels();
         _swix(Wimp_SetCaretPosition,_INR(0,5),settings,-1,0,0,1<<25,0);
         return;
     case 9:must(_swix(Wimp_CreateMenu,_INR(1,3),info,menu_x+260,menu_top));return;
     case 10:must(_swix(Wimp_StartTask,_IN(0),"Filer_Run " APP "!Help"));return;
+    case INS_ACTION:inspect_toggle();return;
     case 2: boot();return;
     case 8: quit=1;return;
     }
@@ -936,7 +1002,7 @@ static void action(int n) {
     switch(n){
     case 0:viewer(0);break;
     case 3:paused=!paused;if(paused)unfocus();else {resume_clock();focus();}break;
-    case 4:unfocus();resetrpc();paused=0;resume_clock();viewer(0);break;
+    case 4:unfocus();inspector.data.valid=0;resetrpc();paused=0;resume_clock();viewer(0);break;
     case 5:unfocus();paused=1;close_win(active);break;
     case 6:viewer(active!=full);break;
     case 7:
@@ -954,8 +1020,19 @@ static void click(int *a){
     int b=a[2],w=a[3],i=a[4];
     if(w==-2 && i==bar){
         if(b==2)show_menu(a[0]);else action(live&&b==4?0:1);
+    } else if(inspector.open && w==inspector.window){
+        if(b==1 || b==4)inspect_click(i);
     } else if(w==settings){
         if(b!=1 && b!=4)return;
+#ifdef RPCEMU_NEON_SWITCH
+        if(i==install5_box){wizard_open();return;}
+#endif
+        if(i==cd_box){if(!live)cd_enabled=!cd_enabled;show_permission();return;}
+        if(i==cd_eject){
+            if(live && !ide_cd_idle()){report_error("Wait for the CD read to finish.");return;}
+            if(live){iso_close();previous.iso[0]=0;}
+            cd_path[0]=0;refresh_picker();return;
+        }
         if(i==multicore_box){
             if(!live)multicore=!multicore;
             show_permission();return;
@@ -1020,9 +1097,11 @@ static void message(int *a){
     if(a[4]!=3 || a[0]<48 || a[0]>256 || !memchr(&a[11],0,a[0]-44)) return;
     int i=a[6];
     if(a[5]==-2 && i==bar)i=0;
-    else if(a[5]!=settings || (i!=0 && i!=1))return;
+    else if(a[5]!=settings || (i!=0 && i!=1 && i!=cd_field))return;
+    if(i==cd_field && live && !cd_enabled){report_error("Enable CD-ROM before starting the machine.");return;}
     if(!choices_open)action(1);
-    strcpy(i?disc:rom_field,(char *)&a[11]);
+    if(i==cd_field){cd_enabled=1;show_permission();}
+    strcpy(i==cd_field?cd_path:i?disc:rom_field,(char *)&a[11]);
     int state[4]={settings,i,0,0};_swix(Wimp_SetIconState,_IN(1),state);
     a[3]=a[2];a[4]=4;
     _swix(Wimp_SendMessage,_INR(0,2),17,a,a[1]);
@@ -1696,7 +1775,10 @@ int main(int argc,char **argv){
              }
              if(captured && a[0]==active && !bind_capture())drop_capture();
              break;
-        case 3:if(a[0]==settings)cancel_choices();else if(a[0]==active)action(5);else close_win(a[0]);break;
+        case 3:if(a[0]==settings)cancel_choices();else if(a[0]==active)action(5);
+               else if(inspector.open && a[0]==inspector.window)inspect_close();
+               else close_win(a[0]);
+               break;
         case 4:break; /* A pointer leave is not a release shortcut. */
         case 6:click(a);break;
         case 8:
@@ -1714,6 +1796,7 @@ int main(int argc,char **argv){
         case 17:case 18:message(a);break;
         }
         if(combined && quit){both_record("end status=FAIL reason=cancelled");break;}
+        if(inspector.open && !quit)inspect_tick(now());
         service(event_key,event!=0);
         if(combined){
             if(plot_errors || executed>=stop_at || now()-phase_start>180000u)

@@ -76,6 +76,10 @@ extern uintptr_t *vraddrl;
  */
 #define VADDR_RING_SIZE 16384
 
+/* Slots at and beyond this index are empty in all four rings. */
+extern int vaddr_used;
+extern void mem_vaddr_restart(void);
+
 extern uint32_t vraddrls[2][VADDR_RING_SIZE],vraddrphys[2][VADDR_RING_SIZE];
 
 extern uintptr_t *vwaddrl;
@@ -85,6 +89,13 @@ extern uint32_t vwaddrls[2][VADDR_RING_SIZE],vwaddrphys[2][VADDR_RING_SIZE];
 #define HASH(l) (((l)>>2)&0x7FFF)
 
 #define ROMSIZE (8*1024*1024)
+
+/* Translated guest code (translate.h). tr_pages is zero when there is none. */
+extern unsigned tr_pages;
+extern void tr_reset(void);
+extern void tr_map_changed(void);
+extern void tr_written(const void *host);
+extern int tr_may_map(uintptr_t host, uint32_t addr, uint8_t perm);
 
 extern uint32_t *ram00, *ram01, *ram1, *rom, *vram;
 

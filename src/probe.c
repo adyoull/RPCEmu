@@ -73,6 +73,20 @@ static void test_scanout(unsigned mb) {
         if(frame->pixels[pixels-1]!=0x123456 || vidc_neon_runs<=before)fatal("NEON restart");
         puts("PASS NEON scanout, palette fallback, scalar restore and restart");
     }else if(vidc_neon_runs)fatal("NEON used without selection");
+    /* A hidden VRAM write must not repaint a solid border. */
+    iomd.vidcr=0;
+    writevidc20(0x40112233);drawscr();
+    unsigned border_updates=updates;
+    uint32_t border_hash=frame_hash();
+    dirtybuffer[0]=1;drawscr();
+    if(updates!=border_updates || frame_hash()!=border_hash)fatal("Hidden VRAM repaint");
+    writevidc20(0x40445566);drawscr();
+    if(updates!=border_updates+1 || frame_hash()==border_hash)fatal("Stale border colour");
+    resetbuffer();drawscr();
+    if(updates!=border_updates+2)fatal("Missing border reset");
+    iomd.vidcr=0x20;drawscr();
+    if(updates!=border_updates+3)fatal("Missing DMA restart");
+    puts("PASS border, hidden VRAM write, reset and DMA restart");
     printf("Scanout OK %ux%u 32bpp\n",x,y);
 }
 
@@ -219,7 +233,8 @@ int main(int argc,char **argv) {
     }
     int six=argc>6 && !strcmp(argv[6],"six");
     int adjust=six || (argc>6 && !strcmp(argv[6],"adjust"));
-    int early=argc>6 && !strcmp(argv[6],"desktop402");
+    int shutdown402=argc>6 && !strcmp(argv[6],"shutdown402");
+    int early=shutdown402 || (argc>6 && !strcmp(argv[6],"desktop402"));
     int desktop_fs=argc>6 && (early || !strcmp(argv[6],"desktopfs") || adjust);
     int netcli=argc>6 && !strcmp(argv[6],"netcli");
     hostfs_skip=!netcli && (argc<=6 || (!desktop_fs && strcmp(argv[6],"host") && strcmp(argv[6],"scan")));
@@ -257,13 +272,17 @@ int main(int argc,char **argv) {
     if(argc>6 && !strcmp(argv[6],"banks"))test_vram(config.vram_size);
     if(argc>6 && !strcmp(argv[6],"neonscan")){if(!vidc_set_neon(1))fatal("NEON unavailable");test_scanout(config.vram_size);return 0;}
     if(argc>6 && !strcmp(argv[6],"scanout")){test_scanout(config.vram_size);return 0;}
+    /* The whole ROM through Native trial. Compare the checkpoints with a run
+     * that has no test name: they must be the same. */
+    if(argc>6 && !strcmp(argv[6],"native")){extern int native_enabled;native_enabled=1;}
     if(argc>6 && !strcmp(argv[6],"ide"))test_ide();
     if(argc>6 && !strcmp(argv[6],"geometry"))test_geometry();
     clock_t begin=clock();
     for(unsigned i=1;i<=batches;i++) {
         if(argc>6 && !strcmp(argv[6],"input"))trial_input(executed,0);
         if(argc>6 && !strcmp(argv[6],"disc"))trial_input(executed,1);
-        if(netcli){
+        if(shutdown402 && executed>=540000000 && executed<615000000)scan_input(executed);
+        else if(netcli){
             if(executed<615000000)scan_input(executed);
 #ifdef ACCESS_PAIR_TEST
             if(getenv("TEST_CLIENT") && executed>=860000000 && executed<915000000)
@@ -309,6 +328,9 @@ int main(int argc,char **argv) {
 #ifdef RPCEMU_NO_DEBUGGER
     extern unsigned loop_hits,loop_slots;
     printf("Decoded loop calls=%u slots=%u\n",loop_hits,loop_slots);
+    extern unsigned native_slots,tr_blocks,tr_flushes,tr_dropped,tr_entries;
+    printf("Native slots=%u blocks=%u entries=%u flushes=%u changed pages=%u\n",
+        native_slots,tr_blocks,tr_entries,tr_flushes,tr_dropped);
 #endif
     printf("CPU clock ticks %lu at %lu/s, frame allocations %u\n",
            (unsigned long)(clock()-begin),(unsigned long)CLOCKS_PER_SEC,allocations);

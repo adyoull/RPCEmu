@@ -29,6 +29,7 @@ extern void callbackide(void);
 extern void resetide(void);
 int ide_open_image(const char *path,int writable);
 void ide_close_image(void);
+int ide_cd_idle(void);
 
 /*ATAPI stuff*/
 typedef struct ATAPI
@@ -49,6 +50,7 @@ typedef struct ATAPI
 
 extern ATAPI *atapi;
 extern int idecallback;
+extern unsigned image_writes;
 
 void atapi_discchanged(void);
 

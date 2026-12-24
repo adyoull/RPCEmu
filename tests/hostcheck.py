@@ -6,7 +6,7 @@ for name in ('hostfs','hostfsfiler','hostfsprivate'):
     data=Path('build',name+'.ffa').read_bytes()
     assert data and len(data)%4==0
     if name!='hostfs':
-        assert b'Filer_OpenDir HostFS::HostFS.$' in data
+        assert b'Filer_OpenDir HostFS::\0' in data and b'Name disc\0' in data
         assert (b'Filer_OpenDir HostFS::Shared.$' in data)==(name=='hostfsfiler')
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
@@ -30,12 +30,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (result.returncode==0)==msg.startswith('PASS') and msg in result.stdout+result.stderr,result
     run('# Test order\r\nFirst\r\nSecond\n','PASS HostFS')
     run('First\nSecond\n','PASS HostFS','256')
+    run('', 'PASS HostFS shutdown','shutdown')
     common=root/'Shared'
     (common/'Apps'/'!Tool').mkdir(parents=True)
     (common/'Apps'/'!Tool'/'!Run').write_bytes(b'tool')
     (common/'Welcome').write_bytes(b'shared')
     (common/'Link').symlink_to(private)
     run('', 'PASS Shared','both')
+    run('', 'PASS HostFS shutdown','shutdown','256')
     (common/'Bulk').write_bytes(bytes(range(256))*32768)
     run('', 'PASS Shared 8 MB load','both','256')
     run('First\nFirst\n','Duplicate podule')
@@ -43,4 +45,5 @@ with tempfile.TemporaryDirectory() as tmp:
     (mods/'Bad').write_bytes(bytes(128))
     run('Bad\n','Missing module title')
     assert private.read_bytes()==b'secret' and (share/'Welcome').read_bytes()==b'hello'
+    run('', 'PASS per-machine disc labels','labels')
     print('PASS HostFS Unicode, ZIP, catalogue, podule order, reset, invalid and duplicate modules, share boundary')

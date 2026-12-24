@@ -28,6 +28,10 @@ extern "C" {
 extern int iso_open(const char *fn);
 
 void iso_init(void);
+void iso_close(void);
+int iso_active(void);
+unsigned iso_blocks(void);
+int iso_sector(uint8_t *b,unsigned sector);
 
 #ifdef __cplusplus
 } /* extern "C" */
