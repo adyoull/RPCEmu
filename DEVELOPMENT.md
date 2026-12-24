@@ -261,15 +261,26 @@ machine and pointer checks. Use real hardware for speed comparisons.
 
 ### RISC OS 5 installer
 
-The Pi application links Mbed TLS 3.6.8 and the inflate components of
-zlib 1.4. On first build, prepare_tls.py retrieves the source archives
-and checks their SHA-256 values. For an offline build set
-RPCEMU_TLS_ARCHIVE and RPCEMU_ZLIB_ARCHIVE to the corresponding local
-tar.bz2 and tar.gz paths. The installer uses the RISC OS host's Internet
-stack, CryptRandom and !CaCertificates. Guest NAT is independent.
+The Pi application links the inflate components of zlib 1.4. On first
+build, prepare_zlib.py retrieves the source archive and checks its SHA-256
+value. For an offline build set RPCEMU_ZLIB_ARCHIVE to a local tar.gz
+path. The installer uses the RISC OS host's Internet stack and its
+AcornSSL module for TLS. Guest NAT is independent.
+
+src/os5https.c opens the connection with UnixLib and hands the socket to
+AcornSSL_CreateSession. It sets the host name, without which AcornSSL
+would not check whose certificate it was given, and a prompt time of zero,
+so that a bad certificate is refused without a question. The authorities
+come from AcornSSL's own list (InetDBase:CertData). A certificate the user
+has told AcornSSL to accept always is accepted here too. If the module is
+not loaded, the installer loads it from System:Modules.Network.URL the
+first time it is needed. AcornSSL does not say whether a connection was
+closed properly, so a reply with neither a length nor chunks is refused.
 
 Run `make check-os5` on Linux with the zlib development package installed.
-The test generates synthetic files and performs no downloads. To test
+The test generates synthetic files and performs no downloads. It also runs
+the downloader against a stand-in for AcornSSL and a server on the same
+machine, which covers its replies and failures but not TLS itself. To test
 official archives in a disposable working directory, run the absolute
 path to build/os5check with a fixture directory and 0 (stable) or 1
 (development). The directory needs riscpc.html, common.html and the ZIPs

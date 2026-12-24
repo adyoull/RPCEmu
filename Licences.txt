@@ -22,8 +22,6 @@ The corresponding source archive for this release is supplied
 separately as RPCEmu-source.zip. It includes the build scripts,
 guest module sources, tests and original source notices.
 
-MbedTLS      Mbed TLS 3.6.8 used under GPL-2.0-or-later for HTTPS.
-             https://github.com/Mbed-TLS/mbedtls
 Zlib         zlib 1.4 by Jean-loup Gailly and Mark Adler for ZIP input.
              https://zlib.net/
 The installer downloads operating system files directly from

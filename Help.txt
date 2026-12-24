@@ -76,11 +76,12 @@ Install RISC OS 5
 
 Open Choices before starting a guest. Select an existing machine, or
 choose New... from Machine and type a name. Next to ROM, click the
-Install OS 5... button. The installer uses the host Internet connection and the
-host's !CaCertificates bundle. Check that the host clock is correct.
+Install OS 5... button. The installer uses the host Internet connection
+and the host's AcornSSL module, which is part of !System from RISC OS
+5.28. Check that the host clock is correct.
 Check HTTPS tests the official download page without creating a
-machine or installing files. The Pi uses TLS 1.2 with host certificate
-and server name verification.
+machine or installing files. AcornSSL checks the certificate and the
+server name against the host's own list of certificate authorities.
 
 Stable is selected initially. Tick the development option to use the
 current development ROM. RPCEmu reads the Risc PC downloads page at

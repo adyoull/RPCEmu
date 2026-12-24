@@ -37,10 +37,3 @@ def prepare(key, name, url, expected):
 
 prepare('RPCEMU_ZLIB_ARCHIVE', 'zlib-1.4', 'https://zlib.net/zlib-1.4.tar.gz',
         '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584')
-prepare('RPCEMU_TLS_ARCHIVE', 'mbedtls-3.6.8',
-        'https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2',
-        'bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b')
-(root / 'mbedtls-3.6.8/include/mbedtls/riscos.h').write_text(
-    '#undef MBEDTLS_NET_C\n#undef MBEDTLS_TIMING_C\n#undef MBEDTLS_HAVE_ASM\n'
-    '#define MBEDTLS_NO_PLATFORM_ENTROPY\n#define MBEDTLS_PLATFORM_MS_TIME_ALT\n',
-    encoding='ascii')

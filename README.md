@@ -58,7 +58,7 @@ The Window field defaults to **1:1 pixels**. Select **Fit window** for aspect-pr
 
 ## Build the application
 
-Use GNU Make, Python 3.11+, GCCSDK GCC 4.7.4, its binutils and elf2aif under Linux. CROSS defaults to `$HOME/gccsdk/cross/bin/arm-unknown-riscos-`. Run `make -j4 app` from a clean source directory. The build downloads and verifies Mbed TLS and zlib. For offline builds, point `RPCEMU_TLS_ARCHIVE` and `RPCEMU_ZLIB_ARCHIVE` at the archives specified in prepare_tls.py. Extract `build/NativeRPC.zip` on RISC OS to preserve file types.
+Use GNU Make, Python 3.11+, GCCSDK GCC 4.7.4, its binutils and elf2aif under Linux. CROSS defaults to `$HOME/gccsdk/cross/bin/arm-unknown-riscos-`. Run `make -j4 app` from a clean source directory. The build downloads and verifies zlib. For offline builds, point `RPCEMU_ZLIB_ARCHIVE` at the archive specified in prepare_zlib.py. Extract `build/NativeRPC.zip` on RISC OS to preserve file types.
 
 **ADFS HDD images are writable by default**, including those in existing machine settings. Use a backup copy or tick **Read only** before starting. Leave **Allow HostFS writes** unticked until you are prepared to let the guest change and delete the contents of its HostFS folder. The tick box manages the selected machine's AllowWrite file. Only use a private local directory, free of links or mounts to other locations, with trusted guest software. The emulator is not a security sandbox.
 

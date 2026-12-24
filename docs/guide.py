@@ -71,7 +71,7 @@ def table(y,rows,col=145):
     return y
 y=header(1,'FIRST START','RPCEmu setup guide','The <b>host</b> is your Raspberry Pi running RISC OS. The <b>guest</b> is the Risc PC that runs inside the RPCEmu window.')
 y=sub(y,'Before you start')
-y=text(y,'Set the host desktop to 32 bpp. Use your own Risc PC ROM or download one using the host Internet connection. Check the host clock and <b>!CaCertificates</b> before downloading.')+14
+y=text(y,'Set the host desktop to 32 bpp. Use your own Risc PC ROM or download one using the host Internet connection. Downloads need the correct time on the host and its <b>AcornSSL</b> module.')+14
 y=step(y,1,'Install the application','Extract <b>!RPCEmu</b> into a writable folder with a RISC OS archive tool. Close the archive and double-click the extracted application.')
 y=step(y,2,'Create a machine','In <b>Choices</b>, open the <b>Machine</b> menu and choose <b>New...</b> Enter a short name such as <b>MyRPC</b>. Use up to ten letters, digits, underscores or hyphens.')
 y=step(y,3,'Choose the ROM','For a local ROM, drag it onto <b>ROM</b> and click <b>New</b>. Leave the file in place. To download a ROM, click <b>Install OS 5...</b> and keep the stable release selected.')

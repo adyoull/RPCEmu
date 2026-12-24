@@ -1,12 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Fixed-origin RISC OS Open downloader. No redirects, plaintext fallback
- * or credentials. Use the host CA bundle and verify time and DNS name. */
+ * or credentials. The host's AcornSSL module does the TLS: it checks the
+ * certificate chain against its own list of authorities, the dates and the
+ * server name. This file never sees the certificate, only the outcome. */
 #include "os5.h"
-#include <mbedtls/ssl.h>
-#include <mbedtls/error.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/x509_crt.h>
-#include <mbedtls/net_sockets.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,109 +19,83 @@
 #ifdef __riscos__
 #include <kernel.h>
 #include <swis.h>
-mbedtls_ms_time_t mbedtls_ms_time(void){
-    return (mbedtls_ms_time_t)(unsigned)_swi(OS_ReadMonotonicTime,_RETURN(0))*10;
-}
+/* UnixLib: the Internet module's handle for one of its descriptors. */
+extern int __get_ro_socket(int);
+#else
+/* tests/os5https.c stands in for RISC OS on the build machine. */
+#include "os5https_host.h"
 #endif
+#ifndef SERVER
 #define SERVER "www.riscosopen.org"
+#define PORT 443
+#endif
 #define EXCESS (512u*1024)
-#define AGAIN(x) ((x)==MBEDTLS_ERR_SSL_WANT_READ || (x)==MBEDTLS_ERR_SSL_WANT_WRITE)
-typedef struct {
-    int fd,io_error;
-    mbedtls_ssl_context ssl;
-    mbedtls_ssl_config conf;
-    mbedtls_x509_crt roots;
-    mbedtls_ctr_drbg_context rng;
-} Client5;
-static int seed5(void *ctx,Byte5 *out,size_t n){
-    (void)ctx;
-#ifdef __riscos__
-    while(n){
-        unsigned x;
-        if(_swix(CryptRandom_Word,_OUT(0),&x))return -1;
-        size_t take=n<4?n:4;
-        memcpy(out,&x,take);out+=take;n-=take;
-    }
-    return 0;
-#else
-    FILE *f=fopen("/dev/urandom","rb");
-    if(!f)return -1;
-    int ok=fread(out,1,n,f)==n;
-    fclose(f);return ok?0:-1;
-#endif
+#define PIECE 16384            /* one TLS record is the most Recv can give */
+#define LIMIT 2000u            /* centiseconds without progress */
+/* GCCSDK's swis.h has no AcornSSL names. */
+enum {
+    SSL_Ioctl=0x50f81,SSL_Close=0x50f84,SSL_Recv=0x50f87,SSL_CreateSession=0x50f88,
+    SSL_Setsockopt=0x50f8b,SSL_Version=0x50f8d,SSL_Send=0x50f8f,
+    SSL_LEVEL=0xffff,SSL_HOSTNAME=0x11e0,SSL_PROMPTTIME=0x11e1,
+    SSL_FIONBIO=(int)0x8004667e,SSL_PEEK=2
+};
+/* The module reports socket conditions as Internet errors, &20E00+errno. */
+enum {E_INTR=0x20e04,E_WOULDBLOCK=0x20e23,E_INPROGRESS=0x20e24,E_NOTCONN=0x20e39};
+enum {READ5=-1,WRITE5=-2,BUSY5=-3,FAIL5=-4};
+#define AGAIN(x) ((x)<0 && (x)!=FAIL5)
+typedef struct {int fd,ssl;} Client5;
+static unsigned now5(void){return (unsigned)_swi(OS_ReadMonotonicTime,_RETURN(0));}
+/* Load the module only when the installer is used. Nothing else in RPCEmu
+ * needs it, so !Run stays the same on a host without it. */
+static int module5(void){
+    int version;
+    return !_swix(SSL_Version,_OUT(0),&version) ||
+           (!_swix(OS_CLI,_IN(0),"RMLoad System:Modules.Network.URL.AcornSSL") &&
+            !_swix(SSL_Version,_OUT(0),&version));
 }
-/* Read the native name literally. UnixLib path translation and ImageFS
- * aliases are unnecessary here. Bound reads even if a bundle changes. */
-static int trust5(Client5 *c,Install5 *j){
-    size_t n=0;
-    Byte5 *pem=malloc(EXCESS+1);
-    if(!pem){strcpy(j->error,"Insufficient memory for the host certificate bundle.");return 0;}
-#ifdef __riscos__
-    const char *paths[]={"<CaCertificates$Dir>.ca-certificates/crt",
-                         "Boot:Resources.!CaCertificates.ca-certificates/crt"};
-    int h=0;
-    for(unsigned i=0;i<sizeof paths/sizeof *paths;i++){
-        if(!_swix(OS_Find,_INR(0,1)|_OUT(0),0x4f,paths[i],&h) && h)break;
-        h=0;
+static void issue5(Install5 *j,const char *what,const _kernel_oserror *e){
+    if(!j->error[0])snprintf(j->error,sizeof j->error,"%s: %.160s",what,e->errmess);
+}
+/* Recv or Send. A new session answers "not connected" until the module has
+ * finished the handshake in the background, which also means try again. */
+static int io5(Install5 *j,Client5 *c,int swi,const void *buf,int len,int flags){
+    int n=0;
+    const _kernel_oserror *e=_swix(swi,_INR(0,3)|_OUT(0),c->ssl,buf,len,flags,&n);
+    if(!e)return n;
+    if(e->errnum==E_WOULDBLOCK)return swi==SSL_Send?WRITE5:READ5;
+    if(e->errnum==E_NOTCONN || e->errnum==E_INPROGRESS || e->errnum==E_INTR)return BUSY5;
+    issue5(j,"HTTPS",e);
+    return FAIL5;
+}
+static int session5(Install5 *j,Client5 *c){
+    int one=1,none=0;
+    const char *name=SERVER;
+    const _kernel_oserror *e=_swix(SSL_CreateSession,_INR(0,2)|_OUT(0),__get_ro_socket(c->fd),0,0,&c->ssl);
+    if(e){c->ssl=0;issue5(j,"AcornSSL",e);return 0;}
+    /* R3 is the name itself, although R4 is the size of a pointer. Without
+     * the name the module would accept any site's certificate, so insist. */
+    if((e=_swix(SSL_Setsockopt,_INR(0,4),c->ssl,SSL_LEVEL,SSL_HOSTNAME,name,4))!=0 ||
+       (e=_swix(SSL_Ioctl,_INR(0,2),c->ssl,SSL_FIONBIO,&one))!=0){
+        issue5(j,"AcornSSL",e);return 0;
     }
-    if(!h){free(pem);strcpy(j->error,"Cannot open ca-certificates/crt. Run !CaCertificates on the host.");return 0;}
-    unsigned left=0;
-    int ok=!_swix(OS_Args,_INR(0,1)|_OUT(2),2,h,&n) && n && n<=EXCESS &&
-           !_swix(OS_GBPB,_INR(0,4)|_OUT(3),3,h,pem,n,0,&left) && !left;
-    _swix(OS_Find,_INR(0,1),0,h);
-#else
-    FILE *f=fopen("/etc/ssl/certs/ca-certificates.crt","rb");
-    if(f)n=fread(pem,1,EXCESS+1,f);
-    int ok=f && n && n<=EXCESS && !ferror(f);
-    if(f)fclose(f);
-#endif
-    if(!ok){
-        snprintf(j->error,sizeof j->error,"Cannot read host certificate bundle (%u bytes).",(unsigned)n);
-        free(pem);return 0;
-    }
-    pem[n]=0;
-    int result=mbedtls_x509_crt_parse(&c->roots,pem,n+1);
-    free(pem);
-    if(result<0 || !c->roots.raw.p){
-        snprintf(j->error,sizeof j->error,"No usable CA certificates in %u bytes (TLS %d).",(unsigned)n,result);return 0;
-    }
+    /* Refuse a bad certificate at once instead of asking the user about it.
+     * A module that lacks this option shows its own question, as it does
+     * for every other application, so carry on. */
+    _swix(SSL_Setsockopt,_INR(0,4),c->ssl,SSL_LEVEL,SSL_PROMPTTIME,&none,4);
     return 1;
 }
-static void tls_issue(Install5 *j,Client5 *c,int result){
-    if(j->error[0])return;
-    uint32_t flags=mbedtls_ssl_get_verify_result(&c->ssl);
-    if(flags && flags!=UINT32_MAX){
-        char what[150]={0};
-        mbedtls_x509_crt_verify_info(what,sizeof what,"",flags);
-        what[strcspn(what,"\r\n")]=0;
-        snprintf(j->error,sizeof j->error,"Certificate check &%08X. %.145s",(unsigned)flags,what);
-    }else{
-        char what[120];
-        mbedtls_strerror(result,what,sizeof what);
-        snprintf(j->error,sizeof j->error,"HTTPS handshake %d. %.118s (socket %d)",result,what,c->io_error);
-    }
-}
-static int temporary5(void){return errno==EWOULDBLOCK || errno==EAGAIN || errno==EINTR;}
-static int read5(void *p,Byte5 *buf,size_t len){
-    int n=recv(((Client5 *)p)->fd,buf,len,0);
-    if(n<0 && !temporary5())((Client5 *)p)->io_error=errno;
-    return n>=0?n:temporary5()?MBEDTLS_ERR_SSL_WANT_READ:MBEDTLS_ERR_NET_RECV_FAILED;
-}
-static int send5(void *p,const Byte5 *buf,size_t len){
-    int n=send(((Client5 *)p)->fd,buf,len,0);
-    if(n<0 && !temporary5())((Client5 *)p)->io_error=errno;
-    return n>=0?n:temporary5()?MBEDTLS_ERR_SSL_WANT_WRITE:MBEDTLS_ERR_NET_SEND_FAILED;
-}
-static int wait5(Install5 *j,Client5 *c,int result,mbedtls_ms_time_t start){
+static int wait5(Install5 *j,Client5 *c,int result,unsigned start){
     for(;;){
         if(!j->progress(NULL,0,0)){strcpy(j->error,"Installation cancelled.");return 0;}
-        if(mbedtls_ms_time()-start>=20000){strcpy(j->error,"Timed out contacting RISC OS Open.");return 0;}
+        if(now5()-start>=LIMIT){strcpy(j->error,"Timed out contacting RISC OS Open.");return 0;}
         fd_set fds;
         FD_ZERO(&fds);FD_SET(c->fd,&fds);
         struct timeval delay={0,50000};
-        int wr=result==MBEDTLS_ERR_SSL_WANT_WRITE;
+        int wr=result==WRITE5;
         int n=select(c->fd+1,wr?NULL:&fds,wr?&fds:NULL,NULL,&delay);
-        if(n>0)return 1;
+        /* The module reads the socket itself during the handshake, so ask it
+         * again after each delay instead of relying on select there. */
+        if(n>0 || (!n && c->ssl))return 1;
         if(n<0 && errno!=EINTR)return 0;
     }
 }
@@ -135,13 +106,13 @@ static int connect5(Install5 *j,Client5 *c){
     }
     struct sockaddr_in addr;
     memset(&addr,0,sizeof addr);
-    addr.sin_family=AF_INET;addr.sin_port=htons(443);
+    addr.sin_family=AF_INET;addr.sin_port=htons(PORT);
     memcpy(&addr.sin_addr,host->h_addr_list[0],4);
     c->fd=socket(AF_INET,SOCK_STREAM,0);
     if(c->fd<0 || c->fd>=FD_SETSIZE || fcntl(c->fd,F_SETFL,O_NONBLOCK)<0)return 0;
     if(!connect(c->fd,(struct sockaddr *)&addr,sizeof addr))return 1;
     if(errno!=EINPROGRESS && errno!=EWOULDBLOCK)return 0;
-    if(!wait5(j,c,MBEDTLS_ERR_SSL_WANT_WRITE,mbedtls_ms_time()))return 0;
+    if(!wait5(j,c,WRITE5,now5()))return 0;
     int error=0;
     socklen_t size=sizeof error;
     return !getsockopt(c->fd,SOL_SOCKET,SO_ERROR,&error,&size) && !error;
@@ -167,7 +138,9 @@ static int chunk5(Byte5 *body,size_t n,size_t limit,size_t *length){
     }
     return 0;
 }
-static int http5(Byte5 *buf,size_t n,size_t limit,size_t *length,int closed){
+/* The module reports an orderly TLS close and a cut connection alike, so a
+ * reply that gives neither its length nor chunks cannot be trusted. */
+static int http5(Byte5 *buf,size_t n,size_t limit,size_t *length){
     char *p=(char *)buf,*end=strstr(p,"\r\n\r\n");
     if(!end || end-p>16384 || (strncmp(p,"HTTP/1.1 200 ",13) && strncmp(p,"HTTP/1.0 200 ",13)))return 0;
     size_t bytes=n-(end+4-p),declared=0;
@@ -188,53 +161,38 @@ static int http5(Byte5 *buf,size_t n,size_t limit,size_t *length,int closed){
     Byte5 *body=(Byte5 *)end+4;
     if(chunked){
         if(known || !chunk5(body,bytes,limit,&bytes))return 0;
-    }else if((known?declared!=bytes:!closed) || bytes>limit)return 0;
+    }else if(!known || declared!=bytes || bytes>limit)return 0;
     if(!bytes)return 0;
     memmove(buf,body,bytes);buf[bytes]=0;*length=bytes;
     return 1;
 }
 Byte5 *os5_get(Install5 *j,const char *path,size_t limit,size_t *length){
-    Client5 *c=calloc(1,sizeof *c);
+    Client5 client={-1,0},*c=&client;
     Byte5 *buf=NULL;
-    int ok=0,res=0;
-    const char *why="Insufficient memory for HTTPS.";
+    int ok=0,res;
+    const char *why="Installation cancelled.";
     const char *phase=strstr(path,"HardDisc4")?"Downloading HardDisc4":
                       strstr(path,".zip")?"Downloading the ROM":"Checking RISC OS Open";
-    if(!c){strcpy(j->error,why);return NULL;}
-    c->fd=-1;
-    mbedtls_ssl_init(&c->ssl);mbedtls_ssl_config_init(&c->conf);
-    mbedtls_ctr_drbg_init(&c->rng);mbedtls_x509_crt_init(&c->roots);
-    if(!j->progress(phase,0,0)){why="Installation cancelled.";goto finish;}
-    why="Cannot load the host !CaCertificates bundle.";
-    if(!trust5(c,j))goto finish;
-    why="Cannot initialise HTTPS. Check CryptRandom.";
-    if(mbedtls_ctr_drbg_seed(&c->rng,seed5,NULL,(const Byte5 *)"RPCEmu OS5",10) ||
-       mbedtls_ssl_config_defaults(&c->conf,MBEDTLS_SSL_IS_CLIENT,MBEDTLS_SSL_TRANSPORT_STREAM,MBEDTLS_SSL_PRESET_DEFAULT))goto finish;
-#ifdef __riscos__
-    /* The Pi build of Mbed TLS 3.6.8 returns -1 negotiating the default
-     * handshake with ROOL. TLS 1.2 works with the same CA chain and name. */
-    mbedtls_ssl_conf_max_tls_version(&c->conf,MBEDTLS_SSL_VERSION_TLS1_2);
-#endif
-    mbedtls_ssl_conf_rng(&c->conf,mbedtls_ctr_drbg_random,&c->rng);
-    mbedtls_ssl_conf_authmode(&c->conf,MBEDTLS_SSL_VERIFY_REQUIRED);
-    mbedtls_ssl_conf_ca_chain(&c->conf,&c->roots,NULL);
-    if(mbedtls_ssl_setup(&c->ssl,&c->conf) || mbedtls_ssl_set_hostname(&c->ssl,SERVER))goto finish;
+    if(!j->progress(phase,0,0))goto finish;
+    why="This needs the AcornSSL module on the host. It is in !System from RISC OS 5.28.";
+    if(!module5())goto finish;
     why="Cannot connect to RISC OS Open. Check the host network.";
     if(!connect5(j,c))goto finish;
-    mbedtls_ssl_set_bio(&c->ssl,c,send5,read5,NULL);
-    why="HTTPS handshake failed.";
-    mbedtls_ms_time_t start=mbedtls_ms_time();
-    while((res=mbedtls_ssl_handshake(&c->ssl))!=0){
-        if(!AGAIN(res)){tls_issue(j,c,res);goto finish;}
-        if(!wait5(j,c,res,start)){why="Socket error while waiting for HTTPS.";goto finish;}
-    }
-    if(mbedtls_ssl_get_verify_result(&c->ssl)){tls_issue(j,c,0);goto finish;}
+    why="Could not start HTTPS.";
+    if(!session5(j,c))goto finish;
     char request[384];
     int size=snprintf(request,sizeof request,"GET %s HTTP/1.1\r\nHost: " SERVER "\r\nUser-Agent: RPCEmu-RISCOS\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",path);
     why="Could not request the download.";
     if(size<1 || (size_t)size>=sizeof request)goto finish;
+    /* A one byte peek drives the handshake. "Would block" means it is over
+     * and the server is waiting for the request. */
+    unsigned start=now5();
+    char peek;
+    while((res=io5(j,c,SSL_Recv,&peek,1,SSL_PEEK))==BUSY5)
+        if(!wait5(j,c,res,start))goto finish;
+    if(res==FAIL5)goto finish;
     for(int sent=0;sent<size;){
-        res=mbedtls_ssl_write(&c->ssl,(Byte5 *)request+sent,size-sent);
+        res=io5(j,c,SSL_Send,request+sent,size-sent,0);
         if(res>0)sent+=res;
         else if(!AGAIN(res) || !wait5(j,c,res,start))goto finish;
     }
@@ -242,26 +200,25 @@ Byte5 *os5_get(Install5 *j,const char *path,size_t limit,size_t *length){
     buf=malloc(limit+EXCESS+1);
     if(!buf)goto finish;
     size_t n=0;
-    int closed=0;
     why="Download interrupted or too large.";
-    start=mbedtls_ms_time();
+    start=now5();
     for(;;){
         if(n>=limit+EXCESS)goto finish;
-        res=mbedtls_ssl_read(&c->ssl,buf+n,limit+EXCESS-n);
-        if(!res || res==MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY){closed=res!=0;break;}
+        size_t room=limit+EXCESS-n;
+        res=io5(j,c,SSL_Recv,buf+n,room<PIECE?room:PIECE,0);
+        if(!res)break;
         if(AGAIN(res)){if(!wait5(j,c,res,start))goto finish;continue;}
         if(res<0)goto finish;
-        n+=res;start=mbedtls_ms_time();
+        n+=res;start=now5();
         if(!j->progress(phase,n,0)){why="Installation cancelled.";goto finish;}
     }
     buf[n]=0;
     why="Incomplete or unexpected response from RISC OS Open.";
-    ok=http5(buf,n,limit,length,closed);
+    ok=http5(buf,n,limit,length);
 finish:
+    /* Closing the session leaves the socket open, so close that as well. */
+    if(c->ssl)_swix(SSL_Close,_IN(0),c->ssl);
     if(c->fd>=0)close(c->fd);
-    mbedtls_ssl_free(&c->ssl);mbedtls_ssl_config_free(&c->conf);
-    mbedtls_x509_crt_free(&c->roots);mbedtls_ctr_drbg_free(&c->rng);
-    free(c);
     if(!ok){
         free(buf);buf=NULL;
         if(!j->error[0])snprintf(j->error,sizeof j->error,"%s",why);
