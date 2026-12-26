@@ -25,6 +25,7 @@
 #include "podules.h"
 
 extern void initpodulerom(void);
+extern void closepodulerom(void);
 extern void podulerom_reset(void);
 
 #endif

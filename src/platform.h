@@ -18,6 +18,7 @@ void guest_clock_resume(unsigned time,int realtime);
 extern const char *image_path;
 void start_machine(const char *romfile, const char *disc, unsigned mb, Model model, unsigned rate, unsigned video_mb);
 void start_trial_machine(void);
+void stop_machine(void);
 void run_quantum(void);
 void run_slice(void);
 void report_error(const char *message);

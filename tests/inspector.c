@@ -19,11 +19,13 @@ int main(void){
     assert(strstr(r[2],"N 1") && strstr(r[2],"C 1") && strstr(r[10],"0000123C"));
     s.count.time+=50;s.count.slots+=50000000;s.count.native+=25000000;
     s.count.frames+=25;s.count.read+=1024;s.count.written+=2048;
-    s.worker=1;s.cpu_core=2;s.network=1;s.network_ready=1;s.tx=543;
+    s.worker=1;s.cpu_core=2;s.mwc_build=124;s.network=1;s.network_ready=1;s.tx=543;
     inspect_format(&d,&s);
     assert(strstr(a[2],"100.0 M/s") && strstr(a[2],"50% generated ARM"));
-    assert(strstr(a[3],"MWC core 2") && strstr(a[4],"50 fps"));
+    assert(strstr(a[3],"MWC core 2   v1.24") && strstr(a[4],"50 fps"));
     assert(strstr(a[6],"Read 2   Write 4") && strstr(a[9],"TX 543"));
+    s.mwc_build=118;inspect_format(&d,&s);assert(strstr(a[3],"v1.18"));
+    s.worker=0;inspect_format(&d,&s);assert(strstr(a[3],"fallback") && !strstr(a[3],"v1.18"));
     s.paused=1;inspect_format(&d,&s);assert(!strcmp(a[2],"Paused"));
     s.paused=0;s.count.time+=50;inspect_format(&d,&s);assert(strstr(a[2],"Sampling"));
     s.count.epoch++;s.count.time+=50;inspect_format(&d,&s);assert(strstr(a[2],"Sampling"));

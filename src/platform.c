@@ -9,6 +9,9 @@
 #include "sound.h"
 #include "romload.h"
 #include "net.h"
+#include "podulerom.h"
+#include "ide.h"
+#include "cdrom-iso.h"
 #include "squash.h"
 #include "vram402.h"
 #include <string.h>
@@ -48,6 +51,9 @@ static void message_on_host(void *p){
 }while(0)
 #endif
 Frame *frame;
+#ifndef RPCEMU_MWC_TRIAL
+static void *frame_block;
+#endif
 int width,height,out_w,out_h,dirty_low,dirty_high;
 unsigned updates,frames,allocations;
 uint64_t guest_ns,executed;
@@ -115,9 +121,34 @@ void start_machine(const char *path,const char *disc,unsigned mb, Model model,un
     config.mem_size=mb; config.vram_size=video_mb; config.refresh=rate;
     config.soundenabled=config.mousehackon=config.cpu_idle=0;
     rom_path=path; image_path=disc;
+    resetfpa();
     rpcemu_model_changed(model);
     next_irq=2000000; next_frame=1000000000u/rate;
     rpcemu_start();
+}
+/* Only called on core 0 after all workers have stopped. Leave the
+ * application, its Wimp windows and the user's profile files intact. */
+void stop_machine(void){
+    hostfs_reset();
+    hostfs_enabled=0;
+    iso_close();
+    ide_close_image();
+    net_close();
+    closepodulerom();
+    image_path=rom_path=NULL;
+    mem_close();
+#ifndef RPCEMU_MWC_TRIAL
+    free(frame_block);frame_block=NULL;
+#endif
+    frame=NULL;
+    width=height=out_w=out_h=dirty_low=dirty_high=0;
+    /* allocations stays monotonic so the first sprite forces a full plot. */
+    updates=frames=image_reads=0;
+    guest_ns=executed=io_ns=0;
+    partial=inscount=hostfs_elapsed_cs=0;
+    memset(&wall,0,sizeof wall);
+    memset(&iomd,0,sizeof iomd);
+    iomd_timer_resync(0);
 }
 /* No guest firmware or media in the CPU and scanout workload. */
 void start_trial_machine(void){
@@ -200,9 +231,14 @@ uint32_t *frame_resize(int x,int y) {
     Frame *p=(Frame *)store;
     memset(p,0,bytes);
 #else
-    Frame *p=calloc(1,bytes);
-    if(!p) fatal("Out of memory for sprite");
-    free(frame);
+    /* Start the pixels on a cache line. Their place in the sprite would
+     * otherwise make most vector stores straddle two lines. */
+    void *raw=calloc(1,bytes+64);
+    if(!raw) fatal("Out of memory for sprite");
+    uintptr_t at=((uintptr_t)raw+offsetof(Frame,pixels)+63)&~(uintptr_t)63;
+    Frame *p=(Frame *)(at-offsetof(Frame,pixels));
+    free(frame_block);
+    frame_block=raw;
 #endif
     frame=p; allocations++;
     width=x; height=y;

@@ -18,6 +18,36 @@ vidc_neon_copy:
         bx lr
         .size vidc_neon_copy, .-vidc_neon_copy
 
+@ 16 bpp to 32 bpp, 1:5:5:5 through three 32-byte tables (red, green and
+@ blue) made from the guest's palette. r0 destination, r1 source,
+@ r2 positive multiple of eight pixels, r3 tables.
+        .balign 4
+        .global vidc_neon_deep
+        .type vidc_neon_deep, %function
+vidc_neon_deep:
+        vld1.8 {d16-d19}, [r3]!
+        vld1.8 {d20-d23}, [r3]!
+        vld1.8 {d24-d27}, [r3]
+        vmov.i8 d28, #31
+        vmov.i8 d7, #0
+1:      vld1.16 {d0-d1}, [r1]!
+        pld [r1, #128]
+        vmovn.i16 d2, q0
+        vshrn.i16 d3, q0, #5
+        vshrn.i16 d29, q0, #8
+        vand d2, d2, d28
+        vand d3, d3, d28
+        vshr.u8 d29, d29, #2
+        vand d29, d29, d28
+        vtbl.8 d4, {d16-d19}, d2
+        vtbl.8 d5, {d20-d23}, d3
+        vtbl.8 d6, {d24-d27}, d29
+        subs r2, r2, #8
+        vst4.8 {d4-d7}, [r0]!
+        bne 1b
+        bx lr
+        .size vidc_neon_deep, .-vidc_neon_deep
+
 @ A strip of seven shifted words. r0 points to eight input words
 @ (previous carry and seven new words). Only seven outputs are stored.
         .balign 4

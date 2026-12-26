@@ -11,8 +11,8 @@ relay=['ShareRelay.py','ShareRelay.cmd','ShareFS.txt','COPYING']
 names.append('NativeRPC-source.zip')
 with zipfile.ZipFile(output/names[-1],'w',compression=zipfile.ZIP_DEFLATED) as z:
     paths=[root/p for p in ('VERSION','Makefile','PI4.md','BENCHMARKS.md','units.mk',*relay,'UnixLib.txt','NativeBench.txt','package.py','release.py',
-                            'package_trial.py','prepare_tls.py','MbedTLS.txt','Zlib.txt','Help.txt','NetLicence.txt','Licences.txt','GCC-GPL3.txt','GCC-exception.txt','MWCLab.txt','package_mwc.py','CoreTest.txt','README.md','CORE.md','DEVELOPMENT.md')]
-    for sub,exts in [('guest',{'.s','.py','.txt','.md'}),('src/slirp',{'.c','.h'}),('src',{'.c','.h','.s'}),('core',{'.txt','.c','.s','.h','.sh','.py'}),('tests',{'.py','.c','.s','.txt','.mk'}),('bench',{'.txt'})]:
+                            'package_trial.py','prepare_zlib.py','Zlib.txt','Help.txt','NetLicence.txt','Licences.txt','GCC-GPL3.txt','GCC-exception.txt','MWCLab.txt','package_mwc.py','CoreTest.txt','README.md','CORE.md','DEVELOPMENT.md')]
+    for sub,exts in [('guest',{'.s','.py','.txt','.md'}),('src/slirp',{'.c','.h'}),('src',{'.c','.h','.s'}),('core',{'.txt','.c','.s','.h','.sh','.py'}),('tests',{'.py','.c','.h','.s','.txt','.mk'}),('bench',{'.txt'})]:
         paths+=sorted((p for p in (root/sub).iterdir() if p.suffix in exts),key=lambda p:p.name)
     for p in paths:
         arc=zipfile.ZipInfo(root.name+'/'+p.relative_to(root).as_posix(),(2026,12,22,0,0,0))

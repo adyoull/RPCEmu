@@ -41,6 +41,9 @@ build/modules.h: build/etherrpcem.ffa build/hostfs.ffa build/hostfsfiler.ffa bui
 build/host/podulerom.o build/arm/podulerom.o build/pi4/podulerom.o build/host/net.o build/arm/net.o build/pi4/net.o: build/modules.h
 # Both Wimp frontends use the native release number, including the build.
 build/pi4/wimp.o build/arm/wimp.o: VERSION
+build/pi4/switch.o: src/wimp.c tests/switch.h VERSION
+	@mkdir -p build/pi4
+	$(CROSS)gcc $(OPTIONS) $(PI_FLAGS) -DRPCEMU_NEON_SWITCH -DRPCEMU_SWITCH_TEST -DRPCEMU_VERSION='"$(strip $(file <VERSION))"' -Wall -c $< -o $@
 build/pi4/wimp.o build/arm/wimp.o: OPTIONS += -DRPCEMU_VERSION='"$(strip $(file <VERSION))"'
 native: build/Probe,ff8 build/!RunImage,ff8
 pi4: build/pi4/Probe,ff8 build/pi4/!RunImage,ff8
@@ -51,22 +54,20 @@ build/pi4/%.o: src/%.c Makefile
 	@mkdir -p $(@D)
 	@$(CROSS)gcc $(OPTIONS) $(PI_FLAGS) -DRPCEMU_NEON_SWITCH -Wall -c $< -o $@
 # The host downloader is linked only into the Pi 4 desktop application.
-TLS = build/mbedtls-3.6.8
 ZLIB = build/zlib-1.4
 INFLATE = adler32 crc32 inflate inftrees inffast zutil
 ZOBJECTS = $(addprefix $(ZLIB)/,$(addsuffix .o,$(INFLATE)))
-TLS_FLAGS = -DMBEDTLS_USER_CONFIG_FILE=\"mbedtls/riscos.h\"
-$(TLS)/.built: prepare_tls.py Makefile
-	python3 -B prepare_tls.py
-	$(MAKE) -C $(TLS)/library CC=$(CROSS)gcc AR=$(CROSS)ar CFLAGS='-O2 -std=gnu99 $(PI_FLAGS) -ffunction-sections -fdata-sections $(TLS_FLAGS)'
+$(ZLIB)/.ready: prepare_zlib.py
+	python3 -B prepare_zlib.py
 	touch $@
-$(ZOBJECTS): $(ZLIB)/%.o: $(TLS)/.built
+$(ZOBJECTS): $(ZLIB)/%.o: $(ZLIB)/.ready
 	$(CROSS)gcc $(PI_FLAGS) -O2 -std=gnu99 -ffunction-sections -fdata-sections -I$(ZLIB) -c $(ZLIB)/$*.c -o $@
 build/pi4/os5.o: OPTIONS += -I$(ZLIB)
-build/pi4/os5.o build/pi4/os5https.o: $(TLS)/.built
-build/pi4/os5https.o: OPTIONS += -I$(TLS)/include $(TLS_FLAGS)
+build/pi4/os5.o: $(ZLIB)/.ready
+build/pi4/Switch,ff8: $(PI_UNITS) build/pi4/switch.o build/pi4/os5.o build/pi4/os5https.o $(ZOBJECTS)
 build/pi4/!RunImage,ff8: $(PI_UNITS) build/pi4/wimp.o build/pi4/os5.o build/pi4/os5https.o $(ZOBJECTS)
-	$(CROSS)gcc $(PI_FLAGS) -static -Wl,--gc-sections -o $@.elf $^ -L$(TLS)/library -lmbedtls -lmbedx509 -lmbedcrypto -lm
+build/pi4/!RunImage,ff8 build/pi4/Switch,ff8:
+	$(CROSS)gcc $(PI_FLAGS) -static -Wl,--gc-sections -o $@.elf $^ -lm
 	$(dir $(CROSS))elf2aif $@.elf $@
 # Standalone, bounded trials. These objects never enter the normal app.
 build/mwc/%.o: src/%.c Makefile
@@ -150,8 +151,12 @@ build/clockcheck: tests/clockcheck.c src/clock_follow.h
 	gcc -std=gnu11 -O2 -Isrc $< -o $@
 .PHONY: check-os5
 HOST_ZLIB ?= -lz
-check-os5: build/os5check
+check-os5: build/os5check build/os5https
 	python3 -B tests/os5check.py $<
+	./build/os5https
+build/os5https: tests/os5https.c tests/os5https_host.h src/os5https.c src/os5.h
+	@mkdir -p build
+	gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc -Itests $(filter %.c,$^) -o $@
 build/os5check: tests/os5.c src/os5.c src/profile.c src/os5.h src/profile.h
 	@mkdir -p build
 	gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Isrc $(filter %.c,$^) -Wl,--wrap=rename $(HOST_ZLIB) -o $@
@@ -163,7 +168,7 @@ check: build/cdcheck build/inspector build/clockcheck build/exchange build/cores
 	./build/inspector
 	./build/clockcheck
 	timeout 40 ./build/exchange
-	@for scenario in absent old level none refused fault; do ./build/coreselect $$scenario || exit 1; done
+	@for scenario in absent old level none refused fault legacy notify nofaultword noforward retry; do ./build/coreselect $$scenario || exit 1; done
 	@echo PASS optional MWC discovery, fallback and exclusive guest ownership
 	./build/input
 	python3 -c "import tempfile,subprocess,pathlib; d=tempfile.TemporaryDirectory(); subprocess.run([pathlib.Path('build/profiles').resolve()],cwd=d.name,check=True); d.cleanup()"

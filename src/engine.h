@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Optional MWC 1.18 worker. Included by the Pi 4 Wimp frontend only.
+ * Optional MWC worker, with task notifications on MWC 1.24 and later.
  * The same emulation code runs locally when the provider is absent. */
 #include "handoff.h"
 static unsigned host_requests;
@@ -35,6 +35,7 @@ static void serve_host(HostAction fn,void *arg){
     waiting_since=now();
 }
 static int wait_primary(void){
+    if(mwc_fault())return 0;
     /* The worker often parks between the stop request and the status
      * SWI. Recheck briefly, then use the normal watchdog and futex. */
     for(unsigned i=0;i<16;i++)if(observe(&job.phase)!=RUN_GUEST)return 1;
@@ -58,19 +59,27 @@ static void engine_close(void){
     rpc_dispatch=NULL;
     if(job.pollword){
         _swix(OS_Module,_IN(0)|_IN(2),7,job.pollword);
-        job.pollword=NULL;
     }
+    /* A subsequent machine needs PARKED, not the previous FINISH. */
+    memset(&job,0,sizeof job);
 }
 static int engine_start(void){
+    static int registered;
+    worker_core=worker_slices=host_requests=0;
     if(!mwc_init())return 0;
     unsigned *word=NULL;
     if(_swix(OS_Module,_IN(0)|_IN(3)|_OUT(2),6,4,&word)){
         stop_workers();return 0;
     }
     *word=0;job.pollword=word;
-    if(atexit(engine_close) || select_job(1,0)!=JOB_WORKER){
+    if(!registered){
+        if(atexit(engine_close)){engine_close();return 0;}
+        registered=1;
+    }
+    if(select_job(1,0)!=JOB_WORKER){
         engine_close();return 0;
     }
+    mwc_watch(job.pollword);
     helpers_start();
     return 1;
 }
@@ -78,11 +87,12 @@ static int engine_poll(int *block,int *event,unsigned entered,uint64_t limit){
     /* All Wimp calls and input dispatch are on core 0. While PollIdle
      * is in progress the worker owns the frame too, so the Wimp never
      * plots a partially rendered sprite or retains a freed frame. */
+    if(mwc_fault())return 0;
     start_slice(limit);
     _kernel_oserror *err=_swix(Wimp_PollIdle,_INR(0,3)|_OUT(0),
         1<<22,block,entered+1,job.pollword,event);
     waiting_since=now();
-    if(!park_guest() || err)return 0;
+    if(mwc_fault() || !park_guest() || err || mwc_fault())return 0;
     worker_slices++;
     if(worker_slices==1 || !(worker_slices%100)){
         if(helper_failed())return 0;

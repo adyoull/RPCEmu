@@ -78,7 +78,8 @@ void hostfs_init(void)
     load_label();
     hostfs_enabled=!hostfs_skip && share_start();
     if(hostfs_enabled){
-        atexit(hostfs_reset);
+        static int registered;
+        if(!registered)registered=atexit(hostfs_reset)==0;
         rpclog("HostFS %s, Shared %s\n",share_writable?"read/write":"read only",
             shared_online?(shared_writable?"read/write":"read only"):"offline");
     }

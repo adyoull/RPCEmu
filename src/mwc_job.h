@@ -2,8 +2,15 @@
  * One bounded RPCEmu job. No competing UnixLib pthreads in this tool.
  * The parent keeps ownership of FileSwitch, Wimp and all reporting. */
 #include "../core/provider.h"
-enum { CREATE=1, INFO=6, RELEASE=7, TASK_EXIT=11, READ_THREAD=18 };
+enum { CREATE=1, INFO=6, RELEASE=7, TASK_EXIT=11, SET_FAULT_WORD=13,
+       READ_THREAD=18, SET_FORWARD_WORD=24 };
 static int chunk,worker_count,active_thread;
+static unsigned mwc_build,mwc_level;
+static int unavailable;
+/* Persistent, aligned task memory. MWC writes the handle of a failed
+ * worker here. A poll word is only a wake-up hint, never a fault code. */
+static volatile unsigned fault_handle;
+static int watching_faults,watching_calls;
 static unsigned frequency;
 static unsigned char stack[256*1024] __attribute__((aligned(64)));
 static unsigned times[26];
@@ -12,22 +19,43 @@ static int mwc_init(void){
     _kernel_swi_regs r;
     if(!discover_mwc(&r) || r.r[8]<16 || r.r[0]<118)return 0;
     chunk=r.r[7];worker_count=r.r[1];frequency=r.r[2];
+    mwc_build=r.r[0];mwc_level=r.r[8];unavailable=0;
     for(unsigned i=0;i<sizeof stack;i+=4096)((volatile unsigned char*)stack)[i]=42;
     record("MWC build=%d level=%d workers=%d hz=%u",r.r[0],r.r[8],worker_count,frequency);
     return 1;
 }
+/* Opt in on the tested interface baseline for task-local wakes. The
+ * periodic checks and watchdog still cover older or limited providers. */
+static inline void mwc_watch(volatile unsigned *pollword){
+    if(!active_thread || !pollword || mwc_build<124 || mwc_level<17)return;
+    __atomic_store_n(&fault_handle,0,__ATOMIC_RELEASE);
+    _kernel_swi_regs r={{(int)&fault_handle}};
+    if(_kernel_swi(chunk+SET_FAULT_WORD,&r,&r))return;
+    watching_faults=1;
+    r.r[0]=(int)pollword;
+    watching_calls=!_kernel_swi(chunk+SET_FORWARD_WORD,&r,&r);
+}
+static inline unsigned mwc_fault(void){
+    return watching_faults?__atomic_load_n(&fault_handle,__ATOMIC_ACQUIRE):0;
+}
 static void stop_workers(void){
     if(chunk){
         _kernel_swi_regs r={{0}};
+        /* Unhook notifications before TaskExit and before freeing the
+         * RMA poll word. Never carry a fault over to the next guest. */
+        if(watching_calls)_kernel_swi(chunk+SET_FORWARD_WORD,&r,&r);
+        if(watching_faults){r.r[0]=0;_kernel_swi(chunk+SET_FAULT_WORD,&r,&r);}
+        r.r[0]=0;
         _kernel_swi(chunk+TASK_EXIT,&r,&r);
         active_thread=chunk=0;
+        watching_calls=watching_faults=0;
+        mwc_build=mwc_level=0;
     }
 }
 /* A SWI failure at creation leaves the guest untouched. Once a thread
  * owns the state we must join or stop it, never replay the job locally. */
 enum Placement { JOB_ERROR=-1, JOB_LOCAL=0, JOB_WORKER=1 };
 static int select_job(int request,unsigned param){
-    static int unavailable;
     if(active_thread)return JOB_ERROR;
     memset(times,0,sizeof times);
     if(!request || unavailable)return JOB_LOCAL;

@@ -25,6 +25,9 @@ static void inspect_capture(unsigned stamp){
     v.pc=PC;v.legacy=cpsr==15;v.status=arm.reg[cpsr];v.mode=arm.mode;
     v.paused=paused;v.translated=turbo==3;
     v.requested=multicore;v.worker=engine_active();v.cpu_core=worker_core;
+#ifdef RPCEMU_NEON_SWITCH
+    if(v.worker)v.mwc_build=mwc_build;
+#endif
     v.compiled=native_compiles;v.width=width;v.height=height;
     v.neon=vidc_using_neon();v.plot_errors=plot_errors;
     if(hostfs_enabled){

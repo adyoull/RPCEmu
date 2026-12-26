@@ -48,6 +48,7 @@ extern void writememfl(uint32_t addr, uint32_t val);
 extern void clearmemcache(void);
 extern int mem_is_timer_page(uint32_t addr);
 extern void mem_init(void);
+extern void mem_close(void);
 extern void mem_reset(uint32_t ramsize, uint32_t vram_size);
 
 extern uintptr_t *vraddrl;

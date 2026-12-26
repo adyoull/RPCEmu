@@ -46,7 +46,8 @@ static int use_bands, soak, input_test, disc_test, host_test;
 #define BENCH_END 540000000ULL
 #define SOAK_END 5400000000ULL
 static uint64_t stop_at=BENCH_END;
-static int task, bar, settings, display, full, active, focused, live, paused, quit;
+static int task, bar, settings, display, full, active, focused, live, quit;
+static enum { GUEST_RUNNING, GUEST_PAUSED, PAUSED_ON_CLOSE } paused;
 static int fit_display,scaled,fit_w,fit_h;
 static int mode_w, mode_h, xe, ye;
 static int primary_width,secondary_left,screen_target;
@@ -130,7 +131,7 @@ static void benchmark_log(const char *phase) {
             observe(&rpc_pool.lane[1].tasks),background_installs,straight_slots,straight_links,mul_blocks);
 #endif
     fprintf(f," build=%s clocks=%u scans=%u keyprobes=%u",VERSION,clock_reads,key_scans,key_probes);
-    extern unsigned loop_hits,loop_slots,image_read_calls;
+    extern unsigned loop_hits,loop_slots;
     fprintf(f," native=%u compiled=%u native26=%u",native_slots,native_compiles,native26_slots);
     fprintf(f," timer_wait=%u fill=%u fill_bytes=%u",timer_wait_slots,fill_slots,fill_bytes);
     fprintf(f," linked=%u linked_calls=%u",linked_slots,linked_calls);
@@ -605,7 +606,7 @@ static void make_info(void){
     static char title[]="About this program";
     static const char *names[]={"Name","Purpose","Authors","Port by","Version"};
     static const char *values[]={"RPCEmu Extended","Risc PC emulator for RISC OS",
-        "S. Walker, P. Howkins,","RISCOSbits",VERSION " (23 Dec 2026)"};
+        "S. Walker, P. Howkins,","RISCOSbits",VERSION " (26 Dec 2026)"};
     enum { value_left=164, value_right=value_left+472 };
     info=new_window(title,sizeof title,value_right+12,352,4);
     for(int i=0;i<5;i++){
@@ -821,12 +822,23 @@ static void focus(void) {
     if(!paused && live && !_swix(Wimp_SetCaretPosition,_INR(0,5),active,-1,0,0,1<<25,0))
         focused=1;
 }
+/* Only an actual reopen cancels a close-induced pause. A resize must
+ * neither steal focus nor restart the clock of a running guest. */
+static void view_opened(int window,int take_focus){
+    if(!live || window!=active)return;
+    if(paused==PAUSED_ON_CLOSE){
+        paused=GUEST_RUNNING;
+        resume_clock();
+        take_focus=1;
+    }
+    if(take_focus)focus();
+}
 static void unfocus(void) {
     drop_capture();
     if(focused){release_input();focused=0;_swix(Wimp_SetCaretPosition,_INR(0,5),-1,-1,0,0,0,0);}
 }
 static int view_w,view_h;
-static void layout_view(int preserve) {
+static int layout_view(int preserve) {
     int state[9]={active};
     int old=preserve && !_swix(Wimp_GetWindowState,_IN(1),state) && (state[8]&(1<<16));
     int w=frame?width:640,h=frame?height:480;
@@ -836,7 +848,7 @@ static void layout_view(int preserve) {
          * when a running guest subsequently changes resolution. */
         View home=monitor(old?SCREEN_DESKTOP:SCREEN_PRIMARY);
         if(!desktop_view(home.width,mode_h,1<<xe,1<<ye,w,h,
-                         old,state[1],state[4],&v))return;
+                         old,state[1],state[4],&v))return 0;
         v.x+=home.x;
     }
     int extent[4]={0,active==full?-mode_h:-(h<<ye),active==full?v.width:w<<xe,0};
@@ -849,6 +861,7 @@ static void layout_view(int preserve) {
     must(_swix(Wimp_OpenWindow,_IN(1),open));
     view_w=w;view_h=h;
     if(captured && !bind_capture())drop_capture();
+    return 1;
 }
 static void viewer(int wide) {
     read_layout();
@@ -856,8 +869,7 @@ static void viewer(int wide) {
     int next=wide?full:scaled?fit_display:display;
      if(active && active!=next)close_win(active);
      active=next;
-    layout_view(0);
-    focus();
+    if(layout_view(0))view_opened(active,1);
 }
 /* The sprite origin follows work-area scrolling, not the viewport.
  * Wimp clips the native-size plot to its visible rectangles. */
@@ -886,7 +898,7 @@ static void paint(int *a,int update){
         }
         must(_swix(Wimp_GetRectangle,_IN(1)|_OUT(0),a,&more));
     }
-    if(err) {unfocus();plot_errors++;paused=1; report_error("Sprite plotting failed. Try a 32 bpp desktop.");}
+    if(err) {unfocus();plot_errors++;paused=GUEST_PAUSED; report_error("Sprite plotting failed. Try a 32 bpp desktop.");}
 }
 static int valid(const char *path,int isrom) {
     FILE *f=fopen(path,"rb");
@@ -937,7 +949,7 @@ static void boot(void){
     }
     if(creating && !new_machine())return;
     if(live && (nat_enabled!=(config.network_type==NetworkType_NAT?1+net_share:0)||(net_share && strcmp(net_peer,peer_field))||strcmp(machine_rom,rom_field)||strcmp(machine_disc,disc)||mb!=config.mem_size||video_mb!=config.vram_size||model!=(int)machine.model)){
-        report_error("Save choices, quit and relaunch to change machine or media.");return;
+        report_error("Choose Stop from the iconbar menu before changing machine or media.");return;
     }
     if(live && !check_cd(1))return;
     if(!live){
@@ -979,11 +991,69 @@ static void boot(void){
         live=1;
         if(!benchmarking){savecmos();if(cmos_failed)report_error("Could not save machine CMOS.");}
     }
-    config.refresh=hz;paused=0;
+    config.refresh=hz;paused=GUEST_RUNNING;
     resume_clock(); choices_open=0;close_win(settings); if(!cpu_only)viewer(0);
 }
+/* The event loop has parked the CPU before dispatching a menu selection.
+ * Keep the machine intact if the final CMOS save fails. */
+static int stop_session(void){
+    if(!live)return 0;
+    if(!benchmarking){
+        savecmos();
+        if(cmos_failed){
+            report_error("Could not save CMOS. The machine is still open. Check its folder and try again.");
+            if(!paused)resume_clock();
+            return 0;
+        }
+    }
+    engine_close();
+    unfocus();
+    if(inspector.open)inspect_close();
+    inspector.data.valid=0;
+    if(active)close_win(active);
+    active=0;
+    live=0;
+    paused=GUEST_RUNNING;
+    stop_machine();
+    profile_unlock();
+    free(presented);presented=NULL;
+    for(unsigned i=0;i<sizeof keys/sizeof *keys;i++)keys[i].down=0;
+    reserved_breaks=releasing=tap_key=tracking=old_buttons=wait_buttons=0;
+    worker_core=worker_slices=host_requests=0;
+    native_slots=native26_slots=native_compiles=0;
+    net_tx=net_rx=net_errors=net_drops=0;
+    image_writes=image_read_calls=plots=plot_errors=0;
+    ticks=lastslots=since=0;
+    view_w=view_h=fit_w=fit_h=0;
+    machine_rom[0]=machine_disc[0]=0;
+    strcpy(caption,"RPCEmu");
+    picking=choices_open=0;
+    load_picker();
+    return 1;
+}
+#ifdef RPCEMU_SWITCH_TEST
+static int switch_answer;
+#endif
+static int confirm_stop(void){
+    _kernel_oserror question={0};
+    int answer=0;
+    snprintf(question.errmess,sizeof question.errmess,
+        "Stop %s and return to Choices? Unsaved work in the guest will be lost.",profile.name);
+    drop_capture();
+#ifdef RPCEMU_SWITCH_TEST
+    answer=switch_answer;
+#else
+    if(_swix(Wimp_ReportError,_INR(0,2)|_OUT(1),&question,7,"RPCEmu",&answer))answer=0;
+#endif
+    if(answer!=1){
+        if(!paused)resume_clock();
+        return 0;
+    }
+    return 1;
+}
+enum { CLOSE_VIEW_ACTION=12 };
 static void action(int n) {
-    if(combined){if(n==8 || n==5)quit=1;return;}
+    if(combined){if(n==8 || n==5 || n==CLOSE_VIEW_ACTION)quit=1;return;}
     if(cpu_only && n!=8 && n!=9 && n!=10)return;
     switch(n) {
     case 1:
@@ -1001,9 +1071,19 @@ static void action(int n) {
     if(!live)return;
     switch(n){
     case 0:viewer(0);break;
-    case 3:paused=!paused;if(paused)unfocus();else {resume_clock();focus();}break;
-    case 4:unfocus();inspector.data.valid=0;resetrpc();paused=0;resume_clock();viewer(0);break;
-    case 5:unfocus();paused=1;close_win(active);break;
+    case 3:
+        if(paused){paused=GUEST_RUNNING;resume_clock();focus();}
+        else {paused=GUEST_PAUSED;unfocus();}
+        break;
+    case 4:unfocus();inspector.data.valid=0;resetrpc();paused=GUEST_RUNNING;resume_clock();viewer(0);break;
+    case 5:
+        if(confirm_stop() && stop_session())action(1);
+        break;
+    case CLOSE_VIEW_ACTION:
+        unfocus();
+        if(!paused)paused=PAUSED_ON_CLOSE;
+        close_win(active);
+        break;
     case 6:viewer(active!=full);break;
     case 7:
         unfocus();
@@ -1075,6 +1155,28 @@ static void menu_selection(int item){
     picking=0;
     if(j>=0)select_value(j,item);
     else if(item>=0 && item<MENU_COUNT)action(menu_actions[item]);
+}
+/* Exercise real Wimp windows in -check, without starting a guest. */
+static int check_pause(void){
+    int icon[]={0,0,4,-2,bar};
+    live=1;
+    viewer(0);
+    action(CLOSE_VIEW_ACTION);
+    view_opened(settings,0);
+    int ok=paused==PAUSED_ON_CLOSE && !focused;
+    click(icon);
+    ok=ok && !paused;
+    action(3); /* Manual Pause survives close and Show. */
+    action(CLOSE_VIEW_ACTION);
+    action(0);
+    ok=ok && paused==GUEST_PAUSED && !focused;
+    action(3);
+    ok=ok && !paused;
+    unfocus();
+    close_win(active);
+    live=0;
+    paused=GUEST_RUNNING;
+    return ok;
 }
 static void screen_change(void){
     update_labels();
@@ -1646,6 +1748,9 @@ static int check_profiles(void) {
 #undef MTEST
     return 0;
 }
+#ifdef RPCEMU_SWITCH_TEST
+#include "../tests/switch.h"
+#endif
 int main(int argc,char **argv){
     int messages[]={3,0x400c1,0},a[64],event;
     int benchbands=argc>1 && !strcmp(argv[1],"-benchbands");
@@ -1706,6 +1811,8 @@ int main(int argc,char **argv){
          int restored=host_pointer(0);
          printf("Update plots=%d errors=%d hide=%d restore=%d\n",plots,plot_errors,hidden,restored);
          if(!hidden || !restored || plot_errors)return 1;
+         if(!check_pause()){puts("Pause/reopen failed");return 1;}
+         puts("PASS automatic reopen and manual pause");
          printf("Wimp ready %dx%d bar=%d settings=%d display=%d full=%d\n",mode_w,mode_h,bar,settings,display,full);
         return 0;
     }
@@ -1725,6 +1832,9 @@ int main(int argc,char **argv){
         if(cpu_only)cpu_trial_init();
         benchmark_log("start");
     } else action(1);
+#ifdef RPCEMU_SWITCH_TEST
+    if(!switch_setup(argc,argv) || !switch_next())return 1;
+#endif
     while(!quit){
         if(desktop_test==2 && worker_slices && executed<200000000u){
             /* Exercise Wimp menu handlers with the worker already parked. */
@@ -1743,7 +1853,7 @@ int main(int argc,char **argv){
             config.cpu_idle=turbo==2;
             native_enabled=turbo==3;
             if(!engine_poll(a,&event,entered,limit)){
-                worker_fault=paused=1;
+                worker_fault=1;paused=GUEST_PAUSED;
                 engine_close();
                 unfocus();
                 report_error("The MWC worker stopped unexpectedly. The guest will close to protect its state.");
@@ -1764,18 +1874,20 @@ int main(int argc,char **argv){
             break;
         }
         case 2:
+             if(!live && (a[0]==display || a[0]==fit_display || a[0]==full))break;
              if(a[0]==full){
                  View v=monitor(screen_target);
                  a[1]=v.x;a[2]=0;a[3]=v.x+v.width;a[4]=v.height;a[5]=a[6]=0;
              }
              must(_swix(Wimp_OpenWindow,_IN(1),a));
+             view_opened(a[0],0);
              if(a[0]==fit_display && (fit_w!=a[3]-a[1] || fit_h!=a[4]-a[2])){
                  fit_w=a[3]-a[1];fit_h=a[4]-a[2];
                  must(_swix(Wimp_ForceRedraw,_INR(0,4),a[0],0,-8192,8192,0));
              }
              if(captured && a[0]==active && !bind_capture())drop_capture();
              break;
-        case 3:if(a[0]==settings)cancel_choices();else if(a[0]==active)action(5);
+        case 3:if(a[0]==settings)cancel_choices();else if(a[0]==active)action(CLOSE_VIEW_ACTION);
                else if(inspector.open && a[0]==inspector.window)inspect_close();
                else close_win(a[0]);
                break;
@@ -1798,6 +1910,9 @@ int main(int argc,char **argv){
         if(combined && quit){both_record("end status=FAIL reason=cancelled");break;}
         if(inspector.open && !quit)inspect_tick(now());
         service(event_key,event!=0);
+#ifdef RPCEMU_SWITCH_TEST
+        if(!switch_step())return 1;
+#endif
         if(combined){
             if(plot_errors || executed>=stop_at || now()-phase_start>180000u)
                 quit=!both_finish();
@@ -1809,7 +1924,7 @@ int main(int argc,char **argv){
                 FILE *fp=fopen(APP "Desktop","wb");
                 if(fp){fwrite(frame->pixels,4,width*height,fp);fclose(fp);}
             }
-            if(hold_frame && !plot_errors) {paused=1;held_at=now();}
+            if(hold_frame && !plot_errors) {paused=GUEST_PAUSED;held_at=now();}
             else quit=1;
         }
         if(held_at && now()-held_at>180000)quit=1;

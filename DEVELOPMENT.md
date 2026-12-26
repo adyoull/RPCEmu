@@ -261,15 +261,26 @@ machine and pointer checks. Use real hardware for speed comparisons.
 
 ### RISC OS 5 installer
 
-The Pi application links Mbed TLS 3.6.8 and the inflate components of
-zlib 1.4. On first build, prepare_tls.py retrieves the source archives
-and checks their SHA-256 values. For an offline build set
-RPCEMU_TLS_ARCHIVE and RPCEMU_ZLIB_ARCHIVE to the corresponding local
-tar.bz2 and tar.gz paths. The installer uses the RISC OS host's Internet
-stack, CryptRandom and !CaCertificates. Guest NAT is independent.
+The Pi application links the inflate components of zlib 1.4. On first
+build, prepare_zlib.py retrieves the source archive and checks its SHA-256
+value. For an offline build set RPCEMU_ZLIB_ARCHIVE to a local tar.gz
+path. The installer uses the RISC OS host's Internet stack and its
+AcornSSL module for TLS. Guest NAT is independent.
+
+src/os5https.c opens the connection with UnixLib and hands the socket to
+AcornSSL_CreateSession. It sets the host name, without which AcornSSL
+would not check whose certificate it was given, and a prompt time of zero,
+so that a bad certificate is refused without a question. The authorities
+come from AcornSSL's own list (InetDBase:CertData). A certificate the user
+has told AcornSSL to accept always is accepted here too. If the module is
+not loaded, the installer loads it from System:Modules.Network.URL the
+first time it is needed. AcornSSL does not say whether a connection was
+closed properly, so a reply with neither a length nor chunks is refused.
 
 Run `make check-os5` on Linux with the zlib development package installed.
-The test generates synthetic files and performs no downloads. To test
+The test generates synthetic files and performs no downloads. It also runs
+the downloader against a stand-in for AcornSSL and a server on the same
+machine, which covers its replies and failures but not TLS itself. To test
 official archives in a disposable working directory, run the absolute
 path to build/os5check with a fixture directory and 0 (stable) or 1
 (development). The directory needs riscpc.html, common.html and the ZIPs
@@ -280,6 +291,35 @@ On RISC OS, use a disposable new machine first. Check the file type of
 HostFS.!Boot.!Run, try a ROM-only update with a marker in HostFS and
 then install HardDisc4 and check the marker in OS5SaveNN.HostFS. Test
 cancellation and an unavailable network before using a personal machine.
+
+### Screen conversion
+
+src/raster.h converts guest pixels to 32 bpp in spans, which the video
+worker can share. 4, 8, 16 and unmodified 32 bpp all use spans. With Use
+NEON, 16 bpp looks colours up through VTBL tables that deep_tables makes
+from the guest palette. That needs each component of the palette to depend
+only on its own five bits. If a program sets any other palette, the plain
+ARM code draws it.
+
+frame_resize starts the pixels on a cache line. Their place in the sprite
+is 60 bytes in, so without this every multiple store straddles two lines.
+
+Milliseconds to convert a whole 800x600 frame on core 0 of a Pi 4, built
+with GCCSDK GCC 4.7.4:
+
+| Guest depth | 2.0.0.98 | Now, plain ARM | Now, NEON |
+| --- | --- | --- | --- |
+| 4 bpp | 0.90 | 0.70-0.75 | as plain |
+| 8 bpp | 1.25-1.30 | 1.10-1.15 | as plain |
+| 16 bpp | 2.85 | 1.85-1.90 | 1.35-1.40 |
+| 32 bpp | 4.65-4.70 (NEON 1.70-1.75) | 1.35-1.40 | 1.60 |
+
+Memory limits all of these, so instruction counts are a poor guide. NEON
+for 4 bpp and for comparing rows before a plot was tried and made no
+useful difference on the Pi 4.
+
+**Probe ROM 1 - 2 32 neonscan** checks every pixel of a random picture at
+each depth, with four kinds of palette, with and without NEON.
 
 ## Native trial block translator
 
@@ -324,6 +364,47 @@ interpreter: every translated class, 26-bit and 32-bit modes, page crossings
 and programs that change their own code. **Probe ROM 300 - 2 32 native** boots
 a ROM through the translator. Its checkpoints must equal those of
 **Probe ROM 300 - 2 32**.
+
+## 2.0.0.101 - MWC 1.24
+
+The Pi build discovers MWC at runtime. On 1.24 or later with interface
+level 17, the Wimp task registers a fault word in application memory and
+shares its existing RMA poll word with MWC_SetForwardWord. A pending fault
+stops the guest before another slice. Normal host calls can also wake the
+Wimp task. Stop unregisters both words before releasing the poll word.
+The calls predate 1.24. This build opts in with the task-local futex fixes
+and the corrected fault notification ordering.
+
+If the module refuses either registration, the existing periodic checks
+and watchdog remain in place. The same checks support 1.18 to 1.21.
+A new machine can request a worker again after a previous refusal.
+Keep using ranged OS_SynchroniseCodeAreas for generated code.
+See [Andrew Youll's release notes](https://github.com/adyoull/riscos-mwc/blob/v1.24-beta/RELEASE-NOTES-1.24-beta.md).
+
+## 2.0.0.100 - switching guests
+
+Stop ends a session in the existing Wimp task. The event loop parks the CPU
+before the confirmation. On OK, save CMOS under the current lock, stop all
+workers before releasing memory, close guest files and network connections,
+unlock the profile and reopen Choices. Pause and close-to-pause remain
+independent of Stop. A failed CMOS save keeps the current machine open.
+
+The full development tree includes a Pi test built with
+`make build/pi4/Switch,ff8`. Give it a disposable NRPX$Dir with !Sprites
+loaded, a SwitchTest marker, a 64 KiB blank Scratch file, and no Machines
+directory. Run the test image in an 88 MB WimpSlot with two read-only ROM
+paths as arguments. It expects MWC and NEON. SwitchLog records six sessions
+and the Wimp task handle. Only the test build supplies confirmation answers.
+
+## 2.0.0.99 - display, downloads and pause
+
+Andrew Youll's PR #4 aligns the pixel buffer and shares 4 and 16 bpp
+spans between workers. The 16 bpp NEON path checks the palette before
+using component tables. PR #5 moves installer HTTPS to AcornSSL.
+RPCEmu requires the module to accept the host name and disable certificate
+prompts before it sends a request. A missing option stops the download.
+Closing a running guest pauses it until reopened. A manual pause or stop
+survives reopening (RB-000011).
 
 ## 2.0.0.98 - stores to data beside translated instructions
 

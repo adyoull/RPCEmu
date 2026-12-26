@@ -238,6 +238,7 @@ cp15_tlb_invalidate_physical(uint32_t addr)
 void
 cp15_reset(CPUModel cpu_model)
 {
+        memset(tlb_big,0,sizeof tlb_big);
 	cp15.cpu_model = cpu_model;
 	switch (cpu_model) {
 	case CPUModel_ARM610:

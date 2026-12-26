@@ -177,11 +177,18 @@ static void install(const char *name, const uint8_t *bytes, uint32_t n)
     rpclog("Podule module %u %s (%u bytes)\n",count,name,(unsigned)n);
 }
 
-void initpodulerom(void)
+void closepodulerom(void)
 {
     free(podulerom);
     podulerom=NULL;
     count=poduleromsize=0;
+    self=NULL;
+    enable=0;
+    memset(message,0,sizeof message);
+}
+void initpodulerom(void)
+{
+    closepodulerom();
     if(hostfs_skip) return;
     FILE *order=fopen(profile.order,"rb");
     if(!hostfs_enabled && !order) return;

@@ -16,7 +16,7 @@ typedef struct {
     InspectorCounts count;
     const char *name,*processor,*speed;
     unsigned reg[16],pc,status,mode;
-    unsigned cpu_core,compiled,fs_op,reason,last_error,fs_errors;
+    unsigned cpu_core,mwc_build,compiled,fs_op,reason,last_error,fs_errors;
     unsigned sectors_in,sectors_out,tx,rx,drops,net_errors,plot_errors;
     unsigned width,height;
     int legacy,paused,translated,requested,worker,neon,network,network_ready;
@@ -91,7 +91,10 @@ static void inspect_format(InspectorData *d,const InspectorSample *s){
         if(s->cpu_core)snprintf(core,sizeof core,"MWC core %u",s->cpu_core);
         else strcpy(core,"MWC starting");
     }else if(s->requested)strcpy(core,"Core 0 (fallback)");
-    snprintf(a[3],INS_CHARS,"%s   %u blocks",core,s->compiled);
+    if(s->worker && s->mwc_build)
+        snprintf(a[3],INS_CHARS,"%s   v%u.%02u   %u blocks",core,
+                 s->mwc_build/100,s->mwc_build%100,s->compiled);
+    else snprintf(a[3],INS_CHARS,"%s   %u blocks",core,s->compiled);
     char fps[24]="";
     if(rates)snprintf(fps,sizeof fps,"   %u fps",(unsigned)((uint64_t)(c.frames-p.frames)*100/dt));
     snprintf(a[4],INS_CHARS,"%u x %u%s   NEON %s",s->width,s->height,fps,s->neon?"on":"off");

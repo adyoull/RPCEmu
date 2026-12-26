@@ -65,7 +65,6 @@ if __name__=="__main__":
         ('Licences/GCCExcept',0xfff,(root/'GCC-exception.txt').read_bytes()),
         ('Licences/UnixLib',0xfff,(root/'UnixLib.txt').read_bytes()),
         ('Licences/Copying',0xfff,(root/'COPYING').read_bytes()),
-        ('Licences/MbedTLS',0xfff,(root/'MbedTLS.txt').read_bytes()),
         ('Licences/Zlib',0xfff,(root/'Zlib.txt').read_bytes()),
         ('Licences/NetLicence',0xfff,(root/'NetLicence.txt').read_bytes())])
     if (build/'CoreTest,ff8').is_file():

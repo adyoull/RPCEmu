@@ -71,7 +71,7 @@ def table(y,rows,col=145):
     return y
 y=header(1,'FIRST START','RPCEmu setup guide','The <b>host</b> is your Raspberry Pi running RISC OS. The <b>guest</b> is the Risc PC that runs inside the RPCEmu window.')
 y=sub(y,'Before you start')
-y=text(y,'Set the host desktop to 32 bpp. Use your own Risc PC ROM or download one using the host Internet connection. Check the host clock and <b>!CaCertificates</b> before downloading.')+14
+y=text(y,'Set the host desktop to 32 bpp. Use your own Risc PC ROM or download one using the host Internet connection. Downloads need the correct time on the host and its <b>AcornSSL</b> module.')+14
 y=step(y,1,'Install the application','Extract <b>!RPCEmu</b> into a writable folder with a RISC OS archive tool. Close the archive and double-click the extracted application.')
 y=step(y,2,'Create a machine','In <b>Choices</b>, open the <b>Machine</b> menu and choose <b>New...</b> Enter a short name such as <b>MyRPC</b>. Use up to ten letters, digits, underscores or hyphens.')
 y=step(y,3,'Choose the ROM','For a local ROM, drag it onto <b>ROM</b> and click <b>New</b>. Leave the file in place. To download a ROM, click <b>Install OS 5...</b> and keep the stable release selected.')
@@ -99,7 +99,7 @@ y=text(y,'<b>Data CD.</b> Before starting, drop an ISO image onto <b>CD-ROM</b> 
 y=sub(y,'Set the window and pointer')
 y=table(y,[('1:1 pixels','Resize the window when the guest changes screen mode.'),('Fit window','Scale the picture to the current window.'),('Capture - hide host','Show only the guest pointer while input is captured.'),('Ctrl+End','Return the mouse and keyboard to the host.'),('Alt+F','Switch between a window and full screen.')])
 y=text(y+12,'For a second display, extend the host desktop with <b>ScreenExt</b>. Leave the iconbar on the primary screen, choose <b>HDMI1 (auto)</b> in RPCEmu and press <b>Alt+F</b> in the guest.')+14
-y=call(y,'Finish a session','Save your files, shut down the guest and choose <b>Quit</b> from the host iconbar menu.')
+y=call(y,'Switch machines or finish','Shut down the guest. Choose <b>Stop</b> to return to <b>Choices</b> or <b>Quit</b> to exit RPCEmu.')
 finish(2,y)
 
 y=header(3,'OPTIONAL NETWORKING','Connect to the network','Check that the host can open a website. Both drives work with networking off.')

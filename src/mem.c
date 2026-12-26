@@ -226,8 +226,18 @@ mem_vaddr_restart(void)
 }
 
 /**
- * Initialise memory (called only once on program startup)
+ * Release a powered-off guest's mappings before selecting another profile.
  */
+void mem_close(void)
+{
+    clearmemcache();
+    release_guest_memory();
+    free(rom);rom=NULL;romb=NULL;
+    free(sdram0);free(sdram1);
+    sdram0=sdram1=ram00=ram01=ram1=vram=NULL;
+    sdramb0=sdramb1=ramb00=ramb01=ramb1=vramb=NULL;
+}
+
 void mem_init(void)
 {
     static int registered;
@@ -235,7 +245,8 @@ void mem_init(void)
         if (atexit(release_guest_memory)) fatal("Cannot register guest memory cleanup");
         registered = 1;
     }
-    rom = malloc(ROMSIZE);
+    /* A short ROM must never expose the tail of the previous ROM. */
+    rom = calloc(1,ROMSIZE);
     if (!rom) fatal("Unable to allocate memory for ROM");
     romb = (uint8_t *)rom;
 }

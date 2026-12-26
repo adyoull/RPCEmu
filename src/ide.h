@@ -50,7 +50,7 @@ typedef struct ATAPI
 
 extern ATAPI *atapi;
 extern int idecallback;
-extern unsigned image_writes;
+extern unsigned image_writes,image_read_calls;
 
 void atapi_discchanged(void);
 

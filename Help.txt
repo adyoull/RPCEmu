@@ -28,6 +28,11 @@ or the last Save. A machine folder created with New stays on disc.
 Choose Info on the iconbar menu for credits and the release number.
 Help... opens this file. Use Quit on that menu to exit RPCEmu.
 
+Closing a running guest window pauses the machine. Click the RPCEmu
+icon or choose Show to reopen the window and continue. If you chose
+Pause, reopening leaves the machine paused. Choose Resume
+on the iconbar menu to continue.
+
 Naming the private HostFS drive
 
 Before starting the machine, tick HostFS writes in Choices. This
@@ -65,7 +70,7 @@ With the drive enabled at startup you can use Choices to drop
 another ISO onto the field and click Save to change discs while
 running. Eject removes the current CD. Save again to remember an
 empty drive. If an ISO has moved, clear the field or select a new
-file before starting. Quit and relaunch RPCEmu to enable or disable
+file before starting. Stop the guest before enabling or disabling
 the drive hardware after startup.
 
 ISO images are read-only data CDs with 2048-byte sectors. Audio
@@ -76,11 +81,15 @@ Install RISC OS 5
 
 Open Choices before starting a guest. Select an existing machine, or
 choose New... from Machine and type a name. Next to ROM, click the
-Install OS 5... button. The installer uses the host Internet connection and the
-host's !CaCertificates bundle. Check that the host clock is correct.
+Install OS 5... button. The installer uses the host Internet connection
+and the host's AcornSSL module, which is part of !System from RISC OS
+5.28. Check that the host clock is correct.
 Check HTTPS tests the official download page without creating a
-machine or installing files. The Pi uses TLS 1.2 with host certificate
-and server name verification.
+machine or installing files. AcornSSL checks the certificate and the
+server name against the host's own list of certificate authorities.
+AcornSSL honours certificate exceptions already saved on the host.
+RPCEmu stops the download if it cannot turn off certificate prompts.
+If that happens, check for an updated AcornSSL in !System.
 
 Stable is selected initially. Tick the development option to use the
 current development ROM. RPCEmu reads the Risc PC downloads page at
@@ -131,8 +140,11 @@ ROM onto the ROM field and set RAM, VRAM and any disc. Tick HostFS writes beside
 Click New to create the machine, then Save and Start. Save and Start can
 also create the machine directly. Only Save remembers your settings.
 Save before switching. The last saved machine is selected on relaunch.
-Once started, quit the application and reopen to switch machines.
-Stop only suspends the current machine.
+To switch machines, save your work and shut down the guest first.
+Choose Stop from RPCEmu's iconbar menu and confirm with OK. This
+ends the guest, saves its CMOS and releases the discs and memory.
+Unsaved guest work is lost. In Choices, select a machine and click
+Start for a fresh boot. Use Pause to keep a session for later.
 
 Shift-double-click !RPCEmu on the host. For RO402, open Machines.RO402.
 Its Choices stores the ROM and disc paths. You can keep the ROM anywhere
@@ -152,18 +164,18 @@ Guest RAM
 
 In Choices, use the RAM menu to choose from 16, 32, 64, 128 and
 256 MB. Click Save, then Start. To change the RAM of a running guest,
-save the choice, quit !RPCEmu and reopen it. Each machine remembers
+stop the guest, change the setting and click Save. Each machine remembers
 its own RAM size. New machines still default to 32 MB.
 
 RPCEmu allocates the selected RAM and VRAM when the machine starts.
-It reuses the memory on guest reset and releases it on normal exit.
+It reuses the memory on guest reset and releases it on Stop or Quit.
 If memory is short, close other applications or choose less RAM or
 VRAM. Guest ROM support can vary.
 
 Networking
 
 Before Start, choose NAT from the Network menu, then click Save.
-If already running, save, quit and reopen the application. Older
+If already running, stop the guest before changing the network. Older
 Choices files and new machines start with networking off. NAT? in the
 title means the driver has yet to register. NAT confirms EtherRPCEm
 has registered. Leave EtherRPCEm out of the Modules list.
@@ -217,7 +229,7 @@ the 0.9.5 and Extended applications separate.
    copy for testing. The guest writes directly to the selected file.
    For a protected image tick Read only before Start. Save remembers
    this setting per machine. HostFS writes applies only to HostFS.
-   Quit before opening the image elsewhere. Use one image per running
+   Stop the guest before opening the image elsewhere. Use one image per running
    guest and keep it outside folders shared with the guest.
 3. Choose 2 MB (default) or 8 MB from the VRAM menu.
    Select 8 MB for larger full-colour modes with RISC OS 5.30. Some
@@ -225,7 +237,7 @@ the 0.9.5 and Extended applications separate.
    choosing 8 MB corrects the VRAM detection in memory during startup.
    Choose 2 MB to disable this fix. The ROM file stays unchanged.
    Save stores Choices inside this application. If you have already
-   started the guest, save, quit the application and reopen it.
+   started the guest, stop it before changing the hardware settings.
 4. Select Start. The initial black screen can last several minutes on
    the interpreter. The title shows approximate millions of instruction
    slots per second. The monitor shows the output of the guest VIDC20.
@@ -247,8 +259,8 @@ the 0.9.5 and Extended applications separate.
    With the guest focused, press Alt+F to toggle full screen. Release
    F before pressing it again. The image fits the display. Returning
    restores your Window setting. Mouse capture stays on if already in use.
-6. Menu on the iconbar opens the controls. Stop suspends and hides the
-   current session. Start resumes it. Reset restarts the guest. Quit ends
+6. Menu on the iconbar opens the controls. Stop ends the guest and opens
+   Choices. Resume continues after Pause. Reset restarts the guest. Quit ends
    the whole task. The monitor is borderless in full screen and does not
    change the physical screen mode.
 
@@ -347,14 +359,20 @@ reduce host plots. They preserve guest video timing and input checks.
 Multicore
 
 Leave Use multicore unticked for the standard single-core emulator.
-With Andrew Youll's MWC 1.18 or later loaded, tick Use multicore
+With Andrew Youll's MWC loaded, tick Use multicore
 before Start to use a guest worker. Other available workers can help
 compile code and convert video frames. Save keeps the choice
 for this machine. NEON graphics and Speed are independent settings.
 
+MWC 1.24 or later is recommended. It fixes problems with releasing
+memory and waking workers when several applications are running.
+RPCEmu still accepts MWC 1.18 and later. Newer fault notifications
+are enabled with MWC 1.24 and interface level 17 or later.
+
 The window title shows MWC core and its number, or Core 0 if a worker
-was requested but unavailable. A saved tick works on either system.
-Quit and reopen the emulator to change this setting. If a running
+was requested but unavailable. Inspector shows the active MWC version
+beside the guest core. A saved tick works on either system.
+Shut down the guest and choose Stop to change this setting. If a running
 worker faults, the guest closes to avoid replaying disc operations.
 Never run MWC alongside another multicore module.
 
