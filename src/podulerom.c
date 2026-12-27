@@ -176,6 +176,15 @@ static void install(const char *name, const uint8_t *bytes, uint32_t n)
     filebase+=(n+3u)&~3u;
     rpclog("Podule module %u %s (%u bytes)\n",count,name,(unsigned)n);
 }
+/* The built-in modules are kept one byte per element (see embed.py).
+ * Unpack each into the card, then check and register it there. */
+static void install_builtin(const char *name, const uint16_t *halves, uint32_t n)
+{
+    if (n > CAPACITY-filebase)
+        fatal("Invalid size or podule full adding %s",name);
+    module_bytes(podulerom+filebase,halves,n);
+    install(name,podulerom+filebase,n);
+}
 
 void closepodulerom(void)
 {
@@ -202,12 +211,12 @@ void initpodulerom(void)
     makechunk(0xf5,filebase,sizeof description);
     filebase+=(sizeof description+3u)&~3u;
     if(hostfs_enabled){
-        install("HostFS",mod_hostfs,sizeof mod_hostfs);
+        install_builtin("HostFS",mod_hostfs,MODULE_SIZE(mod_hostfs));
         /* Only the Filer presentation changes. The Shared path stays online. */
         if(shared_icon)
-            install("HostFSFiler",mod_hostfsfiler,sizeof mod_hostfsfiler);
+            install_builtin("HostFSFiler",mod_hostfsfiler,MODULE_SIZE(mod_hostfsfiler));
         else
-            install("HostFSFiler",mod_hostfsprivate,sizeof mod_hostfsprivate);
+            install_builtin("HostFSFiler",mod_hostfsprivate,MODULE_SIZE(mod_hostfsprivate));
     }
     if(order){
         char name[128],path[192];

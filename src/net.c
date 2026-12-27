@@ -27,7 +27,7 @@ unsigned net_time_ms(void){return 10u*(unsigned)_swi(OS_ReadMonotonicTime,_RETUR
 #define MAX_FRAME 1514
 static Slirp *stack;
 static podule *card;
-static uint8_t image[64+sizeof mod_etherrpcem];
+static uint8_t image[64+MODULE_SIZE(mod_etherrpcem)];
 static struct packet {uint16_t n;uint8_t data[MAX_FRAME];} rx[QSIZE];
 static unsigned first,queued;
 unsigned net_registered,net_tx,net_rx,net_drops,net_errors;
@@ -64,9 +64,9 @@ void net_reset(void){
     static const char desc[]="RPCEmu Ethernet";
     image[1]=3;image[3]=3;image[12]=1;
     put32(image+16,0xf5|(sizeof desc<<8)); put32(image+20,36);
-    put32(image+24,0x81|(sizeof mod_etherrpcem<<8));put32(image+28,64);
+    put32(image+24,0x81|(MODULE_SIZE(mod_etherrpcem)<<8));put32(image+28,64);
     memcpy(image+36,desc,sizeof desc);
-    memcpy(image+64,mod_etherrpcem,sizeof mod_etherrpcem);
+    module_bytes(image+64,mod_etherrpcem,MODULE_SIZE(mod_etherrpcem));
     card=addpodule(NULL,NULL,NULL,NULL,NULL,read_card,NULL,NULL);
     if(!card)fatal("No podule slot for EtherRPCEm");
     uint32_t ip=net_address();
